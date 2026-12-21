@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ label.name }}{% endblock %}</title>
+<link rel="icon" href="{{ label.favicon }}">
+<link rel="stylesheet" href="/label/theme.css">
+<link rel="stylesheet" href="/css/main.css">
+</head>
+<body>
+<header class="top"><a href="/"><img src="{{ label.logo }}" alt="{{ label.name }}" height="28"></a></header>
+<main>{% block body %}{% endblock %}</main>
+<footer><small>© {{ now() | date("%Y") }} {{ label.name }}</small></footer>
+{% include "_partials/agent-widget.html" %}
+</body>
+</html>
