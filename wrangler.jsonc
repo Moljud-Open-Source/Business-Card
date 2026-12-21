@@ -3,7 +3,7 @@
 // Commit this file whenever it changes: Cloudflare deploys from it.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "redoma",
+  "name": "business-card",
   "compatibility_date": "2026-11-01",
   "durable_objects": {
     "bindings": [
@@ -37,10 +37,12 @@
     "not_found_handling": "404-page"
   },
   "triggers": {
-    "crons": []
+    "crons": [
+      "* * * * *"
+    ]
   },
   "vars": {
-    "REDOMA_NAME": "redoma"
+    "REDOMA_NAME": "business-card"
   },
   "keep_vars": true,
   "observability": {

@@ -1,8 +1,8 @@
 {
-  "name": "redoma",
+  "name": "business-card",
   "version": "0.1.0",
   "private": true,
-  "description": "A TypeScript web server for Cloudflare Workers and Linux, built to be driven by AI coding agents.",
+  "description": "Institutional sites with a template engine, an authenticated backoffice and a public AI agent, built on Redoma.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -13,19 +13,25 @@
   ],
   "scripts": {
     "rename": "node redoma/cli.js rename",
-    "dev": "node redoma/cli.js dev",
-    "test": "node redoma/cli.js test",
-    "deploy": "node redoma/cli.js deploy",
+    "dev": "node scripts/site-build.ts --quiet && node redoma/cli.js dev",
+    "test": "node scripts/site-build.ts --quiet && node redoma/cli.js test",
+    "deploy": "node scripts/site-build.ts --check && node redoma/cli.js deploy",
     "deploy:check": "node redoma/cli.js deploy:check",
     "secret": "node redoma/cli.js secret",
     "restrict": "node redoma/cli.js restrict",
-    "update": "node redoma/cli.js update",
+    "update": "node scripts/template-update.ts",
+    "site:build": "node scripts/site-build.ts",
+    "site:blank": "node scripts/site-blank.ts",
+    "agent:eval": "node scripts/agent-eval.ts",
     "service:install": "node redoma/cli.js service:install",
     "service:remove": "node redoma/cli.js service:remove",
     "service:status": "node redoma/cli.js service:status",
     "watcher:install": "node redoma/cli.js watcher:install",
     "watcher:remove": "node redoma/cli.js watcher:remove",
     "postinstall": "node redoma/cli.js build install"
+  },
+  "template": {
+    "from": "https://github.com/Moljud-Open-Source/Business-Card.git"
   },
   "redoma": {
     "restrict": false
