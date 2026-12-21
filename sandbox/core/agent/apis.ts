@@ -196,7 +196,7 @@ export function buildUrl(api: AgentApi, input: { path?: unknown; params?: unknow
 
 /** "/items/{id}" matches "/items/42", a placeholder being one path segment of safe characters. */
 function pathMatches(template: string, path: string): boolean {
-  if (path.length > 300 || /[?#\\]|%2f|%5c|\.\./i.test(path)) return false;
+  if (path.length > 300 || /[?#\\]|%2f|%5c|%2e|\.\./i.test(path)) return false;
   const pattern = template.split(/(\{[a-zA-Z_][a-zA-Z0-9_]*\})/).map((part) => (/^\{.*\}$/.test(part) ? "[A-Za-z0-9._~%-]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
   return new RegExp(`^${pattern}$`).test(path);
 }

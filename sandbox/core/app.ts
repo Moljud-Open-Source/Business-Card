@@ -12,7 +12,7 @@ import { type Ctx, requestReason, requestRoute, requestUser } from "./context.ts
 import { openStores } from "./db.ts";
 import type { Customization, Method } from "./extend.ts";
 import { fail } from "./http.ts";
-import { MANIFEST, listFiles } from "./manifest.ts";
+import { MANIFEST, type Manifest, listFiles } from "./manifest.ts";
 import { pruneUsage } from "./agent/limits.ts";
 import { SettingsStore } from "./settings.ts";
 import { answerSite, siteEnvironment, siteRoutes } from "./site.ts";
@@ -22,7 +22,8 @@ import { coreFiles } from "./widget/files.ts";
 
 export type Route = (method: Method, path: string, handler: Handler) => void;
 
-export function createApp(deps: Deps, custom: Customization): Ctx {
+/** `manifest` is for tests: the site to serve instead of site.gen.json. */
+export function createApp(deps: Deps, custom: Customization, manifest: Manifest = MANIFEST): Ctx {
   const stores = openStores(deps.databases);
   const ctx: Ctx = {
     secrets: deps.secrets,
@@ -30,7 +31,7 @@ export function createApp(deps: Deps, custom: Customization): Ctx {
     databases: deps.databases,
     stores,
     settings: new SettingsStore(stores.config),
-    manifest: MANIFEST,
+    manifest,
     custom,
     version: VERSION,
   };
@@ -52,7 +53,7 @@ export function createApp(deps: Deps, custom: Customization): Ctx {
   route("*", "/label/*", () => new Response("Not found\n", { status: 404 }));
 
   const env = siteEnvironment(ctx);
-  const routes = siteRoutes(listFiles(MANIFEST, "site"));
+  const routes = siteRoutes(listFiles(manifest, "site"));
   route("*", "/*", async (request) => {
     try {
       const { response, pattern } = await answerSite(ctx, env, routes, request);
