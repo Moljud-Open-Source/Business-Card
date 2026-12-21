@@ -1,0 +1,22 @@
+{% extends "_layouts/base.html" %}
+{% set text = read("docs/" ~ request.params.slug ~ ".md") %}
+{% set heads = headings(text or "") %}
+{% set title = heads[0].text if heads else request.params.slug %}
+{% block title %}{{ title }} · Documentação {{ label.product }}{% endblock %}
+{% block description %}{% set parts = (text or "").split("\n\n") %}{{ (parts[1] if parts | length > 1 else title) | striptags | truncate(155) }}{% endblock %}
+{% block body %}
+{% if not text %}{{ not_found() }}{% endif %}
+<div class="wrap doc">
+  <aside class="toc" aria-label="Nesta página">
+    <a class="back" href="/docs">← Documentação</a>
+    {% set subs = heads | selectattr("level", 2) | list %}
+    {% if subs %}
+    <p class="muted small">Nesta página</p>
+    <ul>{% for h in subs %}<li><a href="#{{ h.id }}">{{ h.text }}</a></li>{% endfor %}</ul>
+    {% endif %}
+  </aside>
+  <article class="prose">
+    {{ text | markdown }}
+  </article>
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% set links = [
+  {"href": "/funcionalidades", "text": "Funcionalidades"},
+  {"href": "/docs", "text": "Documentação"},
+  {"href": "/changelog", "text": "Versões"},
+] %}
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/">
+      <img class="logo light" src="{{ label.logo }}" alt="{{ label.name }}" height="28">
+      <img class="logo dark" src="{{ label.logoDark }}" alt="" height="28">
+      <span class="prod">{{ label.product }}</span>
+    </a>
+    <nav class="links" aria-label="Principal">
+      {%- for link in links %}
+      <a href="{{ link.href }}"{% if request.path == link.href or request.path.startswith(link.href ~ "/") %} aria-current="page"{% endif %}>{{ link.text }}</a>
+      {%- endfor %}
+      <a class="btn" href="https://github.com/Moljud-Open-Source/Business-Card/generate">Usar o template</a>
+    </nav>
+  </div>
+</header>

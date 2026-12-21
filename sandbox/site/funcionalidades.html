@@ -1,0 +1,58 @@
+{% extends "_layouts/base.html" %}
+{% block title %}Funcionalidades · {{ label.product }}{% endblock %}
+{% block description %}Tudo o que o {{ label.product }} faz: engine de templates, painel, estatísticas, agente de IA, cache, segredos e atualizações.{% endblock %}
+{% set groups = [
+  {"title": "Template", "doc": "engine", "items": [
+    "Herança de layouts com extends e block",
+    "include, macros e import",
+    "Rotas pelos nomes dos arquivos, com [parâmetros]",
+    "Filtros como markdown, date, truncate e json",
+    "Páginas 404 e erros próprios",
+  ]},
+  {"title": "Painel", "doc": "backoffice", "items": [
+    "Login pela Chancela, com papéis de leitura, escrita e administração",
+    "Painel com visitas por dia, por hora e principais caminhos",
+    "Lista de acessos com filtros e exportação CSV",
+    "Idioma do painel: português, inglês ou espanhol",
+  ]},
+  {"title": "Estatísticas", "doc": "analytics", "items": [
+    "Cada requisição conta como acesso, inclusive erros e robôs",
+    "Um banco por dia, com agregados guardados à parte",
+    "Retenção configurável, 90 dias por padrão",
+  ]},
+  {"title": "Agente", "doc": "agente", "items": [
+    "Respostas em tempo real (SSE) com modelo principal e reserva",
+    "Limites de tokens por IP e totais por dia",
+    "Turnstile, sessão assinada, limite de requisições e bloqueio de faixas de IP",
+    "Ferramentas para ler a documentação e chamar APIs autorizadas",
+  ]},
+  {"title": "Cache e segredos", "doc": "segredos", "items": [
+    "Cache das chamadas de fetch() com regras por endereço",
+    "Resposta antiga quando a API está fora do ar",
+    "Segredos com AES-GCM, restritos aos hosts que você permitir",
+    "Registro de quem criou, trocou ou apagou cada segredo",
+  ]},
+  {"title": "Atualizações", "doc": "updates", "items": [
+    "npm run update em duas etapas, com o changelog entre as versões",
+    "Aviso quando você editou arquivos do núcleo",
+    "Testes rodam antes de você publicar",
+  ]},
+] %}
+{% block body %}
+<section class="wrap page-head">
+  <h1>Funcionalidades</h1>
+  <p class="lead">{{ groups | length }} áreas, todas incluídas em cada site. Cada uma tem sua página na documentação.</p>
+</section>
+<section class="wrap feature-grid">
+  {% for group in groups %}
+  <article class="card feature">
+    <span class="num">{{ "0" ~ loop.index if loop.index < 10 else loop.index }}/{{ loop.length }}</span>
+    <h2>{{ group.title }}</h2>
+    <ul>
+      {% for item in group["items"] %}<li>{{ item }}</li>{% endfor %}
+    </ul>
+    <a href="/docs/{{ group.doc }}">Ler sobre {{ group.title | lower }} →</a>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}

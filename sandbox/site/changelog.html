@@ -1,0 +1,28 @@
+{% extends "_layouts/base.html" %}
+{% block title %}Versões · {{ label.product }}{% endblock %}
+{% block description %}O que mudou em cada versão do {{ label.product }}.{% endblock %}
+{# As versões vêm das releases do GitHub. fetch() guarda a resposta no cache do painel
+   (regra para api.github.com: 1 hora). Se o GitHub não responder, mostra o CHANGELOG.md do projeto. #}
+{% set answer = fetch("https://api.github.com/repos/Moljud-Open-Source/Business-Card/releases", headers={"Accept": "application/vnd.github+json", "User-Agent": "business-card-site"}, query={"per_page": "20"}) %}
+{% set releases = answer.json if answer.ok and answer.json else [] %}
+{% block body %}
+<section class="wrap page-head">
+  <h1>Versões</h1>
+  <p class="lead">Este site roda a versão <strong>{{ version }}</strong>. Para atualizar o seu: <code>npm run update</code>. Veja <a href="/docs/updates">como funciona</a>.</p>
+</section>
+<section class="wrap changelog"><div class="prose">
+  {% if releases %}
+    {% for release in releases %}
+      {% if not release.draft %}
+      <article class="release">
+        <h2 id="{{ release.tag_name }}">{{ release.name or release.tag_name }}{% if release.prerelease %} <span class="tag">prévia</span>{% endif %}</h2>
+        <p class="muted small">{{ release.published_at | date("%d/%m/%Y") }} · <a href="{{ release.html_url }}">no GitHub</a></p>
+        {{ (release.body or "") | markdown }}
+      </article>
+      {% endif %}
+    {% endfor %}
+  {% else %}
+    {{ (read("CHANGELOG.md", "template") or "Nenhuma versão publicada ainda.") | markdown }}
+  {% endif %}
+</div></section>
+{% endblock %}

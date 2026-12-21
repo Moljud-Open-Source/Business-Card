@@ -1,0 +1,45 @@
+{% extends "_layouts/base.html" %}
+{% import "_macros.html" as ui %}
+{% block body %}
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Template open source · Moljud</p>
+    <h1>Seu site institucional, com painel e agente de IA, pronto para publicar.</h1>
+    <p class="lead">{{ label.product }} é um template para sites de empresas: páginas em HTML com uma linguagem de templates simples, um painel com estatísticas de acesso, um assistente que responde visitantes com base na sua documentação e atualizações com um comando.</p>
+    <p class="actions">
+      <a class="btn" href="/docs/comecar">Começar agora</a>
+      <a class="btn ghost" href="/funcionalidades">Ver funcionalidades</a>
+    </p>
+    <p class="muted small">Versão {{ version }} · roda no Cloudflare Workers ou em qualquer Linux</p>
+  </div>
+</section>
+
+<section class="wrap pillars" aria-labelledby="pilares">
+  <h2 id="pilares">Quatro peças, um projeto</h2>
+  <div class="cards">
+    {{ ui.card("Template", "Páginas em site/ com extends, include, macros, laços e markdown. Rotas saem dos nomes dos arquivos, inclusive [slug].", "/docs/engine", "site/") }}
+    {{ ui.card("Painel", "Em /admin, com login pela Chancela: visitas por dia e hora, origens, caminhos, exportação CSV, cache e segredos.", "/docs/backoffice", "/admin") }}
+    {{ ui.card("Agente", "Um chat público que lê agent/ e responde com limites de tokens, proteção contra abuso e chamadas a APIs que você autoriza.", "/docs/agente", "agent/") }}
+    {{ ui.card("Atualizações", "npm run update traz a versão nova do núcleo, mostra o que mudou e testa tudo antes de você publicar.", "/docs/updates", "npm run update") }}
+  </div>
+</section>
+
+<section class="wrap split">
+  <div>
+    <h2>Você escreve HTML. O resto já está pronto.</h2>
+    <p>Este próprio site é feito com o {{ label.product }}: a documentação que você lê em <a href="/docs">/docs</a> é a mesma que o agente usa para responder no canto da tela.</p>
+    <ul class="checks">
+      <li>Sem banco para configurar: as estatísticas ficam em bancos do próprio Worker.</li>
+      <li>Segredos criptografados, nunca impressos na página.</li>
+      <li>Três idiomas no painel: português, inglês e espanhol.</li>
+    </ul>
+  </div>
+<pre class="code" aria-label="Exemplo de página"><code>{% raw %}{% extends "_layouts/base.html" %}
+{% block body %}
+  &lt;h1&gt;{{ label.name }}&lt;/h1&gt;
+  {% for f in files("docs/*.md", "agent") %}
+    &lt;a href="/docs/{{ f.stem }}"&gt;{{ f.stem | title }}&lt;/a&gt;
+  {% endfor %}
+{% endblock %}{% endraw %}</code></pre>
+</section>
+{% endblock %}

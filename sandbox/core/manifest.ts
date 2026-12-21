@@ -42,7 +42,8 @@ export function listFiles(manifest: Manifest, folder: "site" | "agent", glob = "
     .sort();
 }
 
-export function readFile(manifest: Manifest, folder: "site" | "agent", path: string): string | null {
+/** "template" holds the template's CHANGELOG.md. */
+export function readFile(manifest: Manifest, folder: "site" | "agent" | "template", path: string): string | null {
   const clean = path.replace(/^\/+/, "");
   if (clean.split("/").some((part) => part === ".." || part === ".")) return null;
   const key = `${folder}/${clean}`;

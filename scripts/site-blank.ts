@@ -2,7 +2,8 @@
 //
 // Replaces the example site (the product's own site and docs) with a minimal
 // skeleton: a layout, the home page, a 404 page and a generic agent/README.md,
-// copied from examples/blank/. For a site that starts from scratch.
+// copied from examples/blank/. For a site that starts from scratch. It also
+// removes sandbox/product-site.test.ts, which tests the product's pages.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ if (!existsSync(BLANK)) {
   process.exit(1);
 }
 try {
-  const dirty = execFileSync("git", ["status", "--porcelain", "--", "sandbox/site", "sandbox/agent"], { encoding: "utf8" }).trim();
+  const dirty = execFileSync("git", ["status", "--porcelain", "--", "sandbox/site", "sandbox/agent", "sandbox/product-site.test.ts"], { encoding: "utf8" }).trim();
   if (dirty) {
     process.stderr.write(`✗ Commit or discard the changes to the site first (git is the undo):\n${dirty}\n`);
     process.exit(1);
@@ -42,5 +43,7 @@ for (const folder of ["site", "agent"]) {
   rmSync(join(ROOT, "sandbox", folder), { recursive: true, force: true });
   cpSync(join(BLANK, folder), join(ROOT, "sandbox", folder), { recursive: true });
 }
+// The product site's own tests go with it.
+rmSync(join(ROOT, "sandbox", "product-site.test.ts"), { force: true });
 execFileSync(process.execPath, ["scripts/site-build.ts"], { stdio: "inherit" });
 say("✓ The site is now a blank skeleton. Edit sandbox/site/ and sandbox/agent/, then run `npm run dev`.");

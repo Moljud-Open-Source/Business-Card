@@ -1,0 +1,15 @@
+{# Peças reutilizadas pelas páginas: {% import "_macros.html" as ui %} #}
+{% macro card(title, text, href="", tag="") %}
+<article class="card">
+  {% if tag %}<span class="tag">{{ tag }}</span>{% endif %}
+  <h3>{% if href %}<a href="{{ href }}">{{ title }}</a>{% else %}{{ title }}{% endif %}</h3>
+  <p>{{ text }}</p>
+</article>
+{% endmacro %}
+
+{% macro doc_link(file) %}
+{% set text = read(file.path) %}
+{% set title = headings(text)[0].text if headings(text) else file.stem %}
+{% set summary = text.split("\n\n")[1] if text.split("\n\n") | length > 1 else "" %}
+<a class="doc-link" href="/docs/{{ file.stem }}"><strong>{{ title }}</strong><span>{{ summary | striptags | truncate(140) }}</span></a>
+{% endmacro %}

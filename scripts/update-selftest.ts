@@ -48,6 +48,8 @@ try {
   pkg.name = "my-institution";
   pkg.template = { from: `file://${template}` };
   writeFileSync(join(site, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
+  // Its own site in place of the product's, as after `npm run site:blank`.
+  for (const path of ["sandbox/site", "sandbox/agent", "sandbox/product-site.test.ts"]) rmSync(join(site, path), { recursive: true, force: true });
   mkdirSync(join(site, "sandbox/site"), { recursive: true });
   writeFileSync(join(site, "sandbox/site/index.html"), "<h1>Minha instituição</h1>\n");
   mkdirSync(join(site, "sandbox/agent"), { recursive: true });

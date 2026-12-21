@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "rename": "node redoma/cli.js rename",
-    "dev": "node scripts/site-build.ts --quiet && node redoma/cli.js dev",
+    "dev": "node scripts/dev.ts",
     "test": "node scripts/site-build.ts --quiet && node redoma/cli.js test",
     "deploy": "node scripts/site-build.ts --check && node redoma/cli.js deploy",
     "deploy:check": "node redoma/cli.js deploy:check",

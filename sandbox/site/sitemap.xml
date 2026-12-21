@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+{%- for path in ["/", "/funcionalidades", "/docs", "/changelog"] %}
+  <url><loc>{{ request.origin }}{{ path }}</loc></url>
+{%- endfor %}
+{%- for f in files("docs/*.md", "agent") %}
+  <url><loc>{{ request.origin }}/docs/{{ f.stem }}</loc></url>
+{%- endfor %}
+</urlset>

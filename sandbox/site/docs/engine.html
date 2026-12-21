@@ -1,0 +1,95 @@
+{% extends "_layouts/base.html" %}
+{% set text = read("docs/engine.md") %}
+{% set heads = headings(text) %}
+{% block title %}{{ heads[0].text }} · Documentação {{ label.product }}{% endblock %}
+{% block description %}A linguagem de templates do {{ label.product }}, com exemplos que rodam nesta página.{% endblock %}
+{% block body %}
+<div class="wrap doc">
+  <aside class="toc" aria-label="Nesta página">
+    <a class="back" href="/docs">← Documentação</a>
+    <p class="muted small">Nesta página</p>
+    <ul>
+      {% for h in heads | selectattr("level", 2) %}<li><a href="#{{ h.id }}">{{ h.text }}</a></li>{% endfor %}
+      <li><a href="#ao-vivo">Exemplos ao vivo</a></li>
+    </ul>
+  </aside>
+  <article class="prose">
+    {{ text | markdown }}
+
+    <h2 id="ao-vivo">Exemplos ao vivo</h2>
+    <p>À esquerda, o código; à direita, o que esta página produziu com ele agora mesmo.</p>
+
+    <figure class="example">
+      <figcaption>Variáveis e filtros</figcaption>
+      <div class="example-grid">
+<pre class="code"><code>{% raw %}{{ label.product | upper }}
+{{ "olá, mundo" | title }}
+{{ [3, 1, 2] | sort | join(", ") }}
+{{ now() | date("%d/%m/%Y") }}{% endraw %}</code></pre>
+        <div class="result">
+          {{ label.product | upper }}<br>
+          {{ "olá, mundo" | title }}<br>
+          {{ [3, 1, 2] | sort | join(", ") }}<br>
+          {{ now() | date("%d/%m/%Y") }}
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example">
+      <figcaption>Laços com <code>loop</code></figcaption>
+      <div class="example-grid">
+<pre class="code"><code>{% raw %}{% for cor in ["laranja", "preto", "branco"] %}
+  {{ loop.index }}/{{ loop.length }}: {{ cor }}
+  {%- if not loop.last %}, {% endif %}
+{% endfor %}{% endraw %}</code></pre>
+        <div class="result">
+{% for cor in ["laranja", "preto", "branco"] %}
+  {{ loop.index }}/{{ loop.length }}: {{ cor }}
+  {%- if not loop.last %}, {% endif %}
+{% endfor %}
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example">
+      <figcaption>Condições e <code>set</code></figcaption>
+      <div class="example-grid">
+<pre class="code"><code>{% raw %}{% set hora = now() | date("%H") | int %}
+{% if hora < 12 %}Bom dia{% elif hora < 18 %}Boa tarde{% else %}Boa noite{% endif %}
+(hora em UTC: {{ hora }}){% endraw %}</code></pre>
+        <div class="result">
+{% set hora = now() | date("%H") | int %}
+{% if hora < 12 %}Bom dia{% elif hora < 18 %}Boa tarde{% else %}Boa noite{% endif %}
+(hora em UTC: {{ hora }})
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example">
+      <figcaption>Ler e listar arquivos de <code>agent/</code></figcaption>
+      <div class="example-grid">
+<pre class="code"><code>{% raw %}{% set docs = files("docs/*.md", "agent") %}
+{{ docs | length }} páginas de documentação.
+A primeira: {{ headings(read(docs[0].path))[0].text }}{% endraw %}</code></pre>
+        <div class="result">
+{% set docs = files("docs/*.md", "agent") %}
+{{ docs | length }} páginas de documentação.
+A primeira: {{ headings(read(docs[0].path))[0].text }}
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example">
+      <figcaption>Markdown e escape automático</figcaption>
+      <div class="example-grid">
+<pre class="code"><code>{% raw %}{{ "**negrito** e `código`" | markdown }}
+{{ "<b>isto não vira HTML</b>" }}{% endraw %}</code></pre>
+        <div class="result">
+{{ "**negrito** e `código`" | markdown }}
+{{ "<b>isto não vira HTML</b>" }}
+        </div>
+      </div>
+    </figure>
+  </article>
+</div>
+{% endblock %}

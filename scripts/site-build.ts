@@ -73,6 +73,8 @@ for (const folder of ["site", "agent"]) {
     if (folder === "site") for (const match of text.matchAll(/\bsecret\(\s*["']([A-Z][A-Z0-9_]*)["']\s*\)/g)) secretNames.add(match[1]!);
   }
 }
+// The template's CHANGELOG, for read("CHANGELOG.md", "template") (the /changelog page's fallback).
+if (existsSync(join(ROOT, "CHANGELOG.md"))) files["template/CHANGELOG.md"] = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").replace(/\r\n/g, "\n");
 if (total > MAX_TOTAL) problems.push(`site/ and agent/ add up to more than 20 MB. Move big files to sandbox/public/assets/.`);
 const manifest = `${JSON.stringify({ version: 1, files, secrets: [...secretNames].sort() }, null, 1)}\n`;
 

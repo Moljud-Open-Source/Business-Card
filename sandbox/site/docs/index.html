@@ -1,0 +1,17 @@
+{% extends "_layouts/base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Documentação · {{ label.product }}{% endblock %}
+{% set order = ["comecar", "estrutura", "engine", "backoffice", "analytics", "agente", "apis", "segredos", "cache", "updates", "personalizar", "faq"] %}
+{% set docs = files("docs/*.md", "agent") %}
+{% block body %}
+<section class="wrap page-head">
+  <h1>Documentação</h1>
+  <p class="lead">Tudo o que você precisa para criar, publicar e manter um site com o {{ label.product }}. Tem uma dúvida? O assistente no canto da tela lê estas mesmas páginas.</p>
+</section>
+<section class="wrap doc-list">
+  {% for slug in order %}
+    {% for f in docs %}{% if f.stem == slug %}{{ ui.doc_link(f) }}{% endif %}{% endfor %}
+  {% endfor %}
+  {% for f in docs %}{% if f.stem not in order %}{{ ui.doc_link(f) }}{% endif %}{% endfor %}
+</section>
+{% endblock %}

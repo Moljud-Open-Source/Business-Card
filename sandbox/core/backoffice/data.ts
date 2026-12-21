@@ -6,7 +6,7 @@ import type { Ctx } from "../context.ts";
 import { MASTER_KEY, MasterKeyMissing, hasMasterKey } from "../crypto.ts";
 import { readForm } from "../http.ts";
 import { rawDays } from "../analytics.ts";
-import { SECRET_NAME, auditLog, createSecret, deleteSecret, listSecrets, replaceSecret, resolveSecrets } from "../template-secrets.ts";
+import { SECRET_NAME, auditLog, createSecret, deleteSecret, hostAllowed, listSecrets, redact, replaceSecret, resolveSecrets } from "../template-secrets.ts";
 import { validTimeZone } from "../settings.ts";
 import { type View, button, done, field, form, formatBytes, formatDateTime, formatNumber, h, input, page, section, table, textarea } from "./ui.ts";
 
@@ -89,7 +89,7 @@ export async function secretsPage(ctx: Ctx, view: View): Promise<Response> {
     `<span class="mono">••••${h(secret.last4)}</span>`,
     `<span class="mono">${h(secret.hosts.join(", "))}</span>`,
     `v${secret.version}<br><span class="muted">${h(formatDateTime(lang, timeZone, secret.updatedAt))} · ${h(secret.updatedBy)}</span>`,
-    `<div class="actions">${canWrite ? `<a class="btn ghost sm" href="/admin/secrets/${h(secret.name)}">${h(t("ui.edit"))}</a>${form(`/admin/secrets/${secret.name}/test`, button(t("secrets.test"), "ghost"))}` : ""}${user.can.admin ? form(`/admin/secrets/${secret.name}/delete`, button(t("ui.delete"), "danger"), { confirm: t("secrets.confirmDelete", { name: secret.name }) }) : ""}</div>`,
+    `<div class="actions">${canWrite ? `<a class="btn ghost sm" href="/admin/secrets/${h(secret.name)}">${h(t("ui.edit"))}</a>` : ""}${user.can.admin ? form(`/admin/secrets/${secret.name}/delete`, button(t("ui.delete"), "danger"), { confirm: t("secrets.confirmDelete", { name: secret.name }) }) : ""}</div>`,
   ]);
   const missingBlock = missing.length
     ? section(t("secrets.missing"), `<p class="muted">${h(t("secrets.missingHint"))}</p>${table([t("secrets.name"), t("secrets.usedBy")], missing.map((item) => [`<span class="mono">${h(item.name)}</span>`, h(item.usedBy.join(", "))]), "")}`)
@@ -117,7 +117,7 @@ export async function secretFormPage(ctx: Ctx, view: View, name: string): Promis
   const { t } = view;
   const secret = (await listSecrets(ctx)).find((item) => item.name === name);
   if (!secret) return page(view, t("nav.secrets"), `<p class="flash error">${h(t("error.SECRET_NOT_FOUND"))}</p>`, 404);
-  return page(view, secret.name, `<p><a href="/admin/secrets">← ${h(t("nav.secrets"))}</a></p>${section(t("secrets.replace"), `<p class="muted">${h(t("secrets.replaceHint"))}</p>${form(`/admin/secrets/${secret.name}`, secretFields(view, secret))}`)}`);
+  return page(view, secret.name, `<p><a href="/admin/secrets">← ${h(t("nav.secrets"))}</a></p>${section(t("secrets.replace"), `<p class="muted">${h(t("secrets.replaceHint"))}</p>${form(`/admin/secrets/${secret.name}`, secretFields(view, secret))}`)}${section(t("secrets.test"), `<p class="muted">${h(t("secrets.testHint", { hosts: secret.hosts.join(", ") }))}</p>${form(`/admin/secrets/${secret.name}/test`, `${field(t("secrets.testUrl"), input("url", `https://${secret.hosts[0]!.replace(/^\*\./, "")}/`, { type: "url", required: true }))}<div class="row">${field(t("secrets.testHeader"), input("header", "Authorization"))}${field(t("secrets.testPrefix"), input("prefix", "Bearer "))}</div>${button(t("secrets.testRun"), "ghost")}`)}`)}`);
 }
 
 async function guardMasterKey<T>(work: () => Promise<T>): Promise<T | "MASTER_KEY_MISSING"> {
@@ -146,14 +146,40 @@ export async function deleteSecretAction(ctx: Ctx, user: User, name: string): Pr
   return done("/admin/secrets", problem ? { error: problem } : { ok: "deleted" });
 }
 
-/** Checks that the value can be opened with the current MASTER_KEY. Never shows it. */
-export async function testSecretAction(ctx: Ctx, name: string): Promise<Response> {
+/**
+ * The test of a secret: a GET to an address of one of its hosts, with the
+ * value in a header, showing only the status. The value is never shown.
+ */
+export async function testSecretAction(ctx: Ctx, view: View, request: Request, name: string): Promise<Response> {
+  const { t } = view;
   if (!SECRET_NAME.test(name)) return done("/admin/secrets", { error: "SECRET_NOT_FOUND" });
   if (!hasMasterKey(ctx.secrets)) return done("/admin/secrets", { error: "MASTER_KEY_MISSING" });
-  const exists = (await listSecrets(ctx)).some((secret) => secret.name === name);
-  if (!exists) return done("/admin/secrets", { error: "SECRET_NOT_FOUND" });
+  const secret = (await listSecrets(ctx)).find((item) => item.name === name);
+  if (!secret) return done("/admin/secrets", { error: "SECRET_NOT_FOUND" });
+  const data = await readForm(request);
+  const back = `<p><a href="/admin/secrets/${h(name)}">← ${h(name)}</a></p>`;
   const resolved = (await resolveSecrets(ctx, [name])).get(name);
-  return done("/admin/secrets", resolved ? { ok: "secretOk" } : { error: "SECRET_UNREADABLE" });
+  if (!resolved) return page(view, t("secrets.test"), `${back}<p class="flash error">${h(t("error.SECRET_UNREADABLE"))}</p>`);
+  let url: URL;
+  try {
+    url = new URL(data.get("url").trim());
+  } catch {
+    return page(view, t("secrets.test"), `${back}<p class="flash error">${h(t("error.URL_INVALID"))}</p>`);
+  }
+  if (url.protocol !== "https:" || !hostAllowed(url.hostname, resolved.hosts)) {
+    return page(view, t("secrets.test"), `${back}<p class="flash error">${h(t("secrets.testHostRefused", { host: url.hostname }))}</p>`);
+  }
+  const header = /^[A-Za-z0-9-]{1,64}$/.test(data.get("header")) ? data.get("header") : "Authorization";
+  const prefix = data.get("prefix").slice(0, 40);
+  let result: string;
+  try {
+    const response = await ctx.http.fetch(url.href, { headers: { [header]: `${prefix}${resolved.value}` }, signal: AbortSignal.timeout(10_000), redirect: "manual" });
+    await response.body?.cancel().catch(() => {});
+    result = `<p class="flash ${response.ok ? "ok" : "error"}">${h(t("secrets.testStatus", { status: response.status }))}</p>`;
+  } catch (error) {
+    result = `<p class="flash error">${h(t("secrets.testFailed", { reason: redact(error instanceof Error ? error.message : "error", [resolved.value]).slice(0, 200) }))}</p>`;
+  }
+  return page(view, t("secrets.test"), `${back}${result}`);
 }
 
 // ---------------------------------------------------------------- settings (admin)

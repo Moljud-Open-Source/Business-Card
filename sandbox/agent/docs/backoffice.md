@@ -1,0 +1,35 @@
+# Painel (backoffice)
+
+O painel fica em `/admin` e só abre para quem o Chancela autoriza. Os textos estão em português, inglês e espanhol: troque no seletor do topo.
+
+## Permissões
+
+| Ação | Administrador | `writeAll` | `readAll` |
+|---|---|---|---|
+| Ver painel e acessos, exportar CSV | sim | sim | sim |
+| Configurar o agente (modelos, chaves, limites, textos) | sim | sim | não |
+| Cadastrar as APIs do agente | sim | sim | não |
+| Configurar e limpar o cache | sim | sim | não |
+| Criar e substituir segredos | sim | sim | não |
+| Apagar segredos e ver o histórico deles | sim | não | não |
+| Retenção e fuso horário | sim | não | não |
+
+Quem só tem `readAll` vê todas as páginas, sem poder mudar nada.
+
+## Páginas
+
+- **Painel**: acessos de hoje, ontem, 7 dias, 30 dias e 12 meses, cada um comparado ao período anterior; gráficos por dia e por hora; rotas, origens e países mais comuns. Lê só os totais, por isso é rápido.
+- **Acessos**: cada requisição, com filtros por período, IP, rota, caminho, status, tipo (site, API, painel), robô, login e navegador. Pagina por cursor e exporta CSV.
+- **Agente**, **Proteção** e **APIs do agente**: veja [Agente](/docs/agente) e [APIs do agente](/docs/apis).
+- **Cache**: veja [Cache](/docs/cache).
+- **Segredos**: veja [Segredos](/docs/segredos).
+- **Configurações** (administradores): fuso horário e retenção.
+- **Sobre**: a versão instalada e se a `MASTER_KEY` está configurada.
+
+## Por API
+
+Com um token pessoal do Chancela (`cht_…`) no cabeçalho `Authorization: Bearer`, as mesmas permissões valem para:
+
+- `GET /admin/api/dashboard`: os números do painel em JSON;
+- `GET /admin/api/views?from=AAAA-MM-DD&to=AAAA-MM-DD&cursor=…`: os acessos, com os mesmos filtros da página;
+- `GET /admin/api/views.csv`: o CSV.

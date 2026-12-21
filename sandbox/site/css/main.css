@@ -1,0 +1,107 @@
+/* O visual do site do produto. As cores e fontes vêm de /label/theme.css. */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--f-body)}
+a{color:inherit;text-decoration-color:var(--accent);text-underline-offset:3px}
+a:hover{color:var(--accent)}
+h1,h2,h3{font-family:var(--f-display);line-height:1.15;letter-spacing:-.01em;margin:0 0 .5em}
+h1{font-size:clamp(2rem,5vw,3.4rem);font-weight:800}
+h2{font-size:clamp(1.4rem,3vw,2rem);font-weight:700}
+h3{font-size:1.15rem}
+code,pre{font-family:var(--f-mono);font-size:.9em;font-variant-ligatures:none}
+:not(pre)>code{background:var(--col);padding:.1em .35em;border-radius:4px}
+img{max-width:100%}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+.muted{color:var(--ink-3)} .small{font-size:.875rem} .center{text-align:center}
+.eyebrow{font:600 .8rem/1 var(--f-mono);text-transform:uppercase;letter-spacing:.08em;color:var(--accent);margin:0 0 1rem}
+.lead{font-size:1.15rem;color:var(--ink-2);max-width:62ch}
+.btn{display:inline-block;background:var(--accent);color:var(--accent-ink);padding:.7em 1.2em;border-radius:999px;font-weight:600;text-decoration:none;border:2px solid var(--accent)}
+.btn:hover{color:var(--accent-ink);filter:brightness(1.05)}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.tag{display:inline-block;font:500 .75rem/1 var(--f-mono);background:var(--accent-soft);color:var(--mid);padding:.35em .6em;border-radius:999px}
+
+/* logos claro/escuro */
+.logo.dark{display:none}
+@media (prefers-color-scheme:dark){.logo.light{display:none}.logo.dark{display:inline}}
+
+/* topo */
+.top{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+.prod{font:700 1rem var(--f-display)}
+.links{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.links a:not(.btn){text-decoration:none;color:var(--ink-2)}
+.links a[aria-current=page]{color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent)}
+.links .btn{padding:.5em 1em}
+
+/* início */
+.hero{padding:clamp(48px,10vw,120px) 0 48px}
+.hero h1{max-width:18ch}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin:28px 0 12px}
+.pillars,.split,.feature-grid,.doc-list,.changelog{margin-bottom:80px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px}
+.card h3 a{text-decoration:none}
+.card p{color:var(--ink-2);margin:0}
+.card .tag{margin-bottom:12px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+@media (max-width:820px){.split{grid-template-columns:1fr}}
+.checks{padding:0;list-style:none}
+.checks li{padding-left:1.6em;position:relative;margin:.5em 0}
+.checks li::before{content:"✓";position:absolute;left:0;color:var(--accent);font-weight:700}
+.code{background:var(--ink);color:var(--bg);padding:20px;border-radius:12px;overflow:auto;margin:0;line-height:1.5}
+
+/* páginas internas */
+.page-head{padding:56px 20px 32px}
+.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.feature .num{font:500 .8rem var(--f-mono);color:var(--ink-3)}
+.feature h2{font-size:1.4rem;margin-top:.4em}
+.feature ul{padding-left:1.1em;color:var(--ink-2)}
+.feature > a{font-weight:600;text-decoration:none;color:var(--accent)}
+.doc-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.doc-link{display:flex;flex-direction:column;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;text-decoration:none}
+.doc-link:hover{border-color:var(--accent);color:inherit}
+.doc-link span{color:var(--ink-2);font-size:.925rem}
+
+/* documentação */
+.doc{display:grid;grid-template-columns:220px minmax(0,1fr);gap:48px;padding-top:40px;padding-bottom:80px}
+@media (max-width:820px){.doc{grid-template-columns:1fr;gap:16px}}
+.toc{position:sticky;top:88px;align-self:start;font-size:.9rem}
+.toc ul{list-style:none;padding:0;margin:0}
+.toc li{margin:.35em 0}
+.toc a{text-decoration:none;color:var(--ink-2)}
+.toc .back{display:inline-block;margin-bottom:16px;font-weight:600;color:var(--ink)}
+.prose{max-width:74ch}
+.prose h2{margin-top:2em}
+.prose pre{background:var(--col);padding:16px;border-radius:10px;overflow:auto}
+.prose pre.code{background:var(--ink);color:var(--bg)}
+.prose table{border-collapse:collapse;width:100%;font-size:.925rem}
+.prose th,.prose td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+.prose blockquote{margin:1em 0;padding:.5em 1em;border-left:3px solid var(--accent);background:var(--surface)}
+.prose h2,.prose h3{position:relative}
+.anchor{position:absolute;right:100%;padding-right:.3em;opacity:0;text-decoration:none;color:var(--ink-3)}
+h2:hover .anchor,h3:hover .anchor{opacity:1}
+.example{margin:24px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.example figcaption{padding:10px 16px;font-weight:600;border-bottom:1px solid var(--line)}
+.example-grid{display:grid;grid-template-columns:1fr 1fr}
+@media (max-width:820px){.example-grid{grid-template-columns:1fr}}
+.example .code{border-radius:0;white-space:pre-wrap;margin:0}
+.example .result{padding:16px 20px;white-space:normal}
+.release{padding-bottom:24px;border-bottom:1px solid var(--line);margin-bottom:24px}
+
+/* rodapé */
+.foot{border-top:1px solid var(--line);padding:32px 0;background:var(--surface)}
+.foot-grid{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.foot nav{display:flex;gap:20px;flex-wrap:wrap}
+.foot nav a{text-decoration:none;color:var(--ink-2)}
+
+/* telas pequenas: topo compacto e sem fixar, índice da página escondido */
+@media (max-width:640px){
+  .top{position:static}
+  .top-row{min-height:0;padding-top:12px;padding-bottom:12px;row-gap:8px}
+  .links{gap:14px;font-size:.95rem}
+  .links .btn{display:none}
+  .toc ul,.toc .muted{display:none}
+  .toc .back{margin-bottom:0}
+  .page-head{padding-top:32px}
+}

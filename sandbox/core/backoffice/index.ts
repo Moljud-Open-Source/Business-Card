@@ -64,7 +64,7 @@ export function backofficeRoutes(route: Route, ctx: Ctx): void {
   at("POST", "/admin/secrets", "write", (request, _view, user) => createSecretAction(ctx, request, user));
   at("GET", "/admin/secrets/:name", "write", (_request, view, _user, params) => secretFormPage(ctx, view, params.name!));
   at("POST", "/admin/secrets/:name", "write", (request, _view, user, params) => replaceSecretAction(ctx, request, user, params.name!));
-  at("POST", "/admin/secrets/:name/test", "write", (_request, _view, _user, params) => testSecretAction(ctx, params.name!));
+  at("POST", "/admin/secrets/:name/test", "write", (request, view, _user, params) => testSecretAction(ctx, view, request, params.name!));
   at("POST", "/admin/secrets/:name/delete", "admin", (_request, _view, user, params) => deleteSecretAction(ctx, user, params.name!));
 
   at("GET", "/admin/settings", "admin", (_request, view) => settingsPage(ctx, view));

@@ -1,0 +1,9 @@
+{% extends "_layouts/base.html" %}
+{% block title %}Página não encontrada · {{ label.product }}{% endblock %}
+{% block body %}
+<section class="wrap page-head center">
+  <p class="eyebrow">404</p>
+  <h1>Esta página não existe.</h1>
+  <p class="lead">O endereço <code>{{ request.path }}</code> não leva a lugar nenhum. Talvez você procure a <a href="/docs">documentação</a> ou a <a href="/">página inicial</a>. O assistente no canto da tela também pode ajudar.</p>
+</section>
+{% endblock %}

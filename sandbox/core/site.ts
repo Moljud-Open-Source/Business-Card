@@ -136,7 +136,8 @@ export function siteEnvironment(ctx: Ctx): Environment {
     }),
     read: new TemplateFunction("read", (args, kwargs) => {
       const path = stringify(args[0] ?? kwargs.path);
-      return readFile(ctx.manifest, "agent", path);
+      const folder = stringify(args[1] ?? kwargs.folder ?? "agent") === "template" ? "template" : "agent";
+      return readFile(ctx.manifest, folder, path);
     }),
     headings: new TemplateFunction("headings", (args) => headings(stringify(args[0]))),
     fetch: fetchFunction(),

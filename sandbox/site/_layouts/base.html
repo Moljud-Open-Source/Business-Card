@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ label.product }}: sites institucionais com painel e agente de IA{% endblock %}</title>
+<meta name="description" content="{% block description %}Template de sites institucionais da Moljud: engine de páginas, painel autenticado, agente de IA público e atualizações com um comando.{% endblock %}">
+<link rel="canonical" href="{{ request.origin }}{{ request.path }}">
+<link rel="icon" href="{{ label.favicon }}">
+<link rel="stylesheet" href="/label/theme.css">
+{% for f in files("css/*.css") %}<link rel="stylesheet" href="/{{ f.path }}">
+{% endfor %}{% block head %}{% endblock %}
+</head>
+<body>
+{% include "_partials/nav.html" %}
+<main id="conteudo">
+{% block body %}{% endblock %}
+</main>
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div>
+      <img class="logo light" src="{{ label.logo }}" alt="{{ label.name }}" height="24">
+      <img class="logo dark" src="{{ label.logoDark }}" alt="" height="24">
+      <p class="muted">{{ label.product }} {{ version }} · código MIT · marca Moljud</p>
+    </div>
+    <nav aria-label="Rodapé">
+      <a href="/docs">Documentação</a>
+      <a href="/changelog">Versões</a>
+      <a href="https://github.com/Moljud-Open-Source/Business-Card">GitHub</a>
+      <a href="/admin">Painel</a>
+    </nav>
+  </div>
+</footer>
+{% include "_partials/agent-widget.html" %}
+</body>
+</html>
