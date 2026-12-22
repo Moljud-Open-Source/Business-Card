@@ -1,0 +1,6 @@
+// Where each update downloads from: a git repository and, after "#", a branch,
+// a tag or a commit. This file is yours: no update overwrites it. To follow a
+// fork, or to stay on one version, edit the address here. "#latest-tag" is the
+// highest tag vX.Y.Z of the repository (its main branch while it has no tag).
+export const BUSINESS_CARD = "https://github.com/Moljud-Open-Source/Business-Card.git#latest-tag";
+export const REDOMA = "https://github.com/Moljud-Open-Source/Redoma.git#main";

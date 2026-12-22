@@ -9,7 +9,7 @@
   "about.step1": "Genera 32 bytes aleatorios con el comando de abajo.",
   "about.step2": "En tu computadora, ejecuta npm run secret set {name} y pega el valor en el campo oculto.",
   "about.step3": "Si publicas con Git, créalo también en el panel de Cloudflare: Workers & Pages → el Worker → Settings → Variables and Secrets → Add, tipo Secret.",
-  "about.updateHint": "Para actualizar, ejecuta npm run update en el proyecto. Tu sitio (site/, agent/, public/, custom.ts) no se toca.",
+  "about.updateHint": "Para actualizar, ejecuta node sync/business-card.ts en el proyecto. Tu sitio (site/, agent/, public/, custom.ts) no se toca.",
   "about.version": "Versión",
   "about.versionText": "Business-Card {version}.",
   "abuse.auto": "automático",

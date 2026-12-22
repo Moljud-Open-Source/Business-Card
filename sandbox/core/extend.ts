@@ -1,5 +1,5 @@
 // The stable, typed interface of sandbox/custom.ts: the only place a site
-// changes code. Everything in core/ is replaced by `npm run update`; custom.ts
+// changes code. Everything in core/ is replaced by an update; custom.ts
 // is never touched, and this interface only grows.
 import type { Databases } from "../../deps/databases.ts";
 import type { Http } from "../../deps/http.ts";

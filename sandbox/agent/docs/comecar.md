@@ -54,4 +54,4 @@ Antes de publicar, `npm run test` confere tudo: tipos, testes, o manifesto do si
 
 - Troque a marca em `sandbox/public/label/` (nome, logos, cores). Veja [Estrutura](/docs/estrutura).
 - Configure o agente em `/admin/agent`. Veja [Agente](/docs/agente).
-- Receba versões novas do produto com `npm run update`. Veja [Updates](/docs/updates).
+- Receba versões novas do produto com `node sync/business-card.ts`. Veja [Updates](/docs/updates).

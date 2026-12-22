@@ -19,7 +19,6 @@
     "deploy:check": "node redoma/cli.js deploy:check",
     "secret": "node redoma/cli.js secret",
     "restrict": "node scripts/restrict.ts",
-    "update": "node scripts/template-update.ts",
     "site:build": "node scripts/site-build.ts",
     "site:blank": "node scripts/site-blank.ts",
     "agent:eval": "node scripts/agent-eval.ts",
@@ -28,11 +27,7 @@
     "service:status": "node redoma/cli.js service:status",
     "watcher:install": "node redoma/cli.js watcher:install",
     "watcher:remove": "node redoma/cli.js watcher:remove",
-    "postinstall": "node redoma/cli.js build install",
-    "test:update": "node scripts/update-selftest.ts"
-  },
-  "template": {
-    "from": "https://github.com/Moljud-Open-Source/Business-Card.git"
+    "postinstall": "node redoma/cli.js build install"
   },
   "redoma": {
     "restrict": false

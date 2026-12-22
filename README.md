@@ -17,7 +17,7 @@ Um template da Moljud, feito com [Redoma](https://github.com/Moljud-Open-Source/
 | Painel | `/admin` | Login pela Chancela. Visitas por dia e hora, origens, caminhos, lista de acessos com filtros e CSV, cache, segredos, configurações do agente. Em português, inglês e espanhol. |
 | Estatísticas | automático | Cada requisição conta como acesso. Um banco por dia, agregados à parte, retenção configurável (90 dias por padrão). |
 | Agente | `sandbox/agent/` | Um chat público que responde com base na sua documentação, com limites de tokens, Turnstile, sessão assinada, limites por minuto e hora e bloqueio de faixas de IP. Pode chamar APIs que você cadastra no painel. |
-| Atualizações | `npm run update` | Traz a versão nova do núcleo, mostra o changelog e o que muda, e roda os testes antes de você publicar. |
+| Atualizações | `sync/` | `node sync/business-card.ts` traz a versão nova do núcleo. O arquivo lista tudo o que a atualização escreve; ela mostra o que muda e roda os testes antes de você publicar. |
 
 Este repositório também é o site do produto: as páginas em `sandbox/site/` e a documentação em `sandbox/agent/docs/` são as que aparecem no ar, e o agente responde com elas.
 
@@ -61,11 +61,11 @@ Na sua máquina: `npm run secret set NOME` (o valor é digitado num campo escond
 | `npm run dev` | Servidor local; refaz o site quando `site/` ou `agent/` muda. |
 | `npm run test` | Confere tipos, traduções e roda os testes. |
 | `npm run deploy` | Publica no Cloudflare. |
-| `npm run update` | Atualiza o núcleo do Business-Card (duas etapas, com testes). |
+| `node sync/business-card.ts` | Atualiza o núcleo do Business-Card (duas etapas, com testes). Com `--commit`, commita o resultado. |
+| `node sync/redoma.ts` | Atualiza só o motor Redoma. |
 | `npm run site:blank` | Troca o site do produto por um site vazio. |
 | `npm run agent:eval` | Faz ao agente as perguntas de `sandbox/agent/eval.md`. |
 | `npm run restrict` | Impede um agente de IA de editar o núcleo (`redoma/`, `deps/`, `sandbox/core/`, `scripts/`). |
-| `npm run test:update` | Testa o `npm run update` de ponta a ponta numa cópia temporária. |
 
 Os demais comandos (serviço no Linux, watcher) estão no manual do Redoma, em [`redoma/README.md`](redoma/README.md).
 
@@ -74,7 +74,8 @@ Os demais comandos (serviço no Linux, watcher) estão no manual do Redoma, em [
 | Pasta | De quem |
 |---|---|
 | `sandbox/site/`, `sandbox/agent/`, `sandbox/public/label/` | Seus. Uma atualização nunca mexe neles. |
-| `sandbox/core/`, `scripts/`, `examples/` | Do Business-Card. `npm run update` substitui. |
+| `sync/` | Sua. Os scripts de atualização e de onde cada um baixa (`sync/sources.ts`). |
+| `sandbox/core/`, `scripts/`, `examples/` | Do Business-Card. `node sync/business-card.ts` substitui. |
 | `redoma/`, `deps/` | Do Redoma, por dentro do Business-Card. |
 
 ## Licença

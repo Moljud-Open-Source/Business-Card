@@ -9,7 +9,7 @@
   "about.step1": "Create 32 random bytes with the command below.",
   "about.step2": "On your computer, run npm run secret set {name} and paste the value at the hidden prompt.",
   "about.step3": "If you publish through Git, also add it in the Cloudflare dashboard: Workers & Pages → the Worker → Settings → Variables and Secrets → Add, type Secret.",
-  "about.updateHint": "To update, run npm run update in the project. Your site (site/, agent/, public/, custom.ts) is not touched.",
+  "about.updateHint": "To update, run node sync/business-card.ts in the project. Your site (site/, agent/, public/, custom.ts) is not touched.",
   "about.version": "Version",
   "about.versionText": "Business-Card {version}.",
   "abuse.auto": "automatic",

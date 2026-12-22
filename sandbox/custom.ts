@@ -1,7 +1,7 @@
 import { defineCustom } from "./core/extend.ts";
 
 // The place for this site's own code. Everything in core/ belongs to the
-// template and is replaced by `npm run update`; this file is never touched.
+// template and is replaced by an update; this file is never touched.
 // See /docs/estrutura and /docs/engine for what each hook does.
 export default defineCustom({
   // routes({ route }) {

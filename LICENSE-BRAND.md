@@ -8,4 +8,4 @@ only as the example of a label. To publish a site of your own, replace the files
 of `sandbox/public/label/` with your brand: `label.json` (name and product),
 `logo.svg`, `logo-dark.svg`, `favicon.svg` and the colors of `theme.css`.
 
-`npm run update` never touches `sandbox/public/`, so your brand stays.
+An update never touches `sandbox/public/`, so your brand stays.

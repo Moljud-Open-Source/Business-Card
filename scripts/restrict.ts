@@ -2,14 +2,14 @@
 //
 // Redoma's restrict mode, plus the product's own rule: with the lock on, Claude
 // Code is also denied edits to sandbox/core/ and scripts/ (the template's, replaced
-// on every update) and running the update. A site changes code only in
+// on every update). Redoma's own rules already cover sync/ and running an update. A site changes code only in
 // sandbox/custom.ts. Redoma keeps deny rules it did not write, so these stay.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const SETTINGS = join(process.cwd(), ".claude", "settings.json");
-const RULES = ["Edit(/sandbox/core/**)", "Edit(/scripts/**)", "Edit(/examples/**)", "Bash(node scripts/template-update.ts *)", "Bash(node scripts/restrict.ts *)"];
+const RULES = ["Edit(/sandbox/core/**)", "Edit(/scripts/**)", "Edit(/examples/**)", "Bash(node scripts/restrict.ts *)"];
 
 function read(): Record<string, any> {
   return existsSync(SETTINGS) ? JSON.parse(readFileSync(SETTINGS, "utf8")) : {};

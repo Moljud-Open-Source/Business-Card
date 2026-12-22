@@ -14,7 +14,7 @@ const BLANK = join(ROOT, "examples", "blank");
 const say = (text: string) => process.stdout.write(`${text}\n`);
 
 if (!existsSync(BLANK)) {
-  process.stderr.write("✗ examples/blank/ is missing. Run `npm run update` to get it back.\n");
+  process.stderr.write("✗ examples/blank/ is missing. Run `node sync/business-card.ts` to get it back.\n");
   process.exit(1);
 }
 try {
