@@ -69,6 +69,20 @@ Na sua máquina: `npm run secret set NOME` (o valor é digitado num campo escond
 
 Os demais comandos (serviço no Linux, watcher) estão no manual do Redoma, em [`redoma/README.md`](redoma/README.md).
 
+## Atualizar pelo GitHub, com uma requisição web
+
+A sua cópia tem um workflow, `.github/workflows/sync.yml`, que roda a mesma atualização no GitHub e commita quando o app passa nos testes, sem ninguém no terminal. Em um fork, abra a aba **Actions** uma vez e habilite os workflows. Depois acione em **Actions** → **Sync** → **Run workflow**, ou de qualquer lugar com uma requisição:
+
+```bash
+curl -X POST https://api.github.com/repos/DONO/REPOSITORIO/dispatches \
+  -H "Authorization: Bearer TOKEN" -H "Accept: application/vnd.github+json" \
+  -d '{"event_type":"sync"}'
+```
+
+`TOKEN` é um [token fine-grained](https://github.com/settings/personal-access-tokens/new) com **Contents: Read and write** só no seu repositório. Para receber um pull request para revisar em vez de um commit, envie `{"event_type":"sync","client_payload":{"pull_request":true}}`. Uma atualização que não passa nos testes não envia nada. A requisição roda `sync/business-card.ts`; `"script":"redoma"` em `client_payload` roda `sync/redoma.ts`. As opções estão em [redoma/README.md](redoma/README.md#updating-on-github).
+
+Uma cópia criada antes deste workflow o recebe rodando `node sync/business-card.ts` uma vez no computador, depois de acrescentar `".github/workflows/sync.yml"` em `addOnly` nesse script (a atualização mostra a linha).
+
 ## O que é de quem
 
 | Pasta | De quem |
