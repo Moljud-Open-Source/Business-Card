@@ -39,7 +39,7 @@ São três, configurados fora do código:
 
 No seu computador, para cada um: `npm run secret set NOME` e digite o valor no campo oculto. Se você publica pelo Git (Cloudflare ligado ao GitHub), crie também no painel da Cloudflare: **Workers & Pages → o Worker → Settings → Variables and Secrets → Add**, tipo **Secret**.
 
-Nunca coloque esses valores no repositório nem em templates. Os templates não enxergam os segredos do Worker.
+Nunca coloque esses valores no repositório nem em templates. Os templates não enxergam os segredos do Worker. Para valores que as páginas e as APIs do agente usam, há as [Variáveis de ambiente](/docs/variaveis), no painel.
 
 ## 4. Publicar
 

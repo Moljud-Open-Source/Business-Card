@@ -12,7 +12,7 @@ Em `/admin/cache`:
 
 ## Como funciona
 
-- A chave de cada resposta é o método, o endereço, o corpo e o nome e a versão de cada segredo usado. O valor do segredo nunca entra na chave.
+- Cada resposta é guardada para uma combinação de método, endereço, cabeçalhos e corpo. Ao trocar uma variável de ambiente usada na chamada, a resposta antiga deixa de valer.
 - Se a API falha (fora do ar ou erro 5xx) e há uma cópia vencida, a cópia é usada (*stale-if-error*). O resultado traz `stale: true`.
 - Respostas com erro 5xx não são guardadas. Respostas acima de 1 MB também não.
 - Cópias vencidas há mais de uma semana são apagadas de hora em hora.

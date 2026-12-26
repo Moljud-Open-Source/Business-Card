@@ -22,7 +22,7 @@ No `npm run dev`, a mensagem diz o arquivo e a linha do template. Publicado, só
 
 ## Posso usar uma API que pede chave numa página?
 
-Sim: cadastre a chave em **Segredos** com os hosts permitidos e use `secret("NOME")` dentro de `fetch`. Veja [Segredos](/docs/segredos).
+Sim: cadastre a chave em **Variáveis de ambiente** (`/admin/env`) e use `env.NOME` dentro de `fetch`, sem imprimir a chave na página. Veja [Variáveis de ambiente](/docs/variaveis).
 
 ## Onde ponho imagens?
 

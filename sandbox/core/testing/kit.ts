@@ -109,7 +109,7 @@ export async function kit(options: KitOptions = {}): Promise<Kit> {
     alarms: {} as Deps["alarms"],
     files: {} as Deps["files"],
   } as unknown as Deps;
-  const manifest: Manifest = { version: 1, files: {}, secrets: [], ...options.manifest };
+  const manifest: Manifest = { version: 1, files: {}, env: [], ...options.manifest };
   const ctx = createApp(deps, options.custom ?? defineCustom({}), manifest);
 
   const fetch = async (path: string, init: RequestInit & { ip?: string; origin?: string } = {}) => {

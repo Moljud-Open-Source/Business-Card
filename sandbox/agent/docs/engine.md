@@ -42,7 +42,7 @@ Testes com `is`: `defined`, `undefined`, `none`, `true`, `false`, `odd`, `even`,
 - `read(caminho)`: o texto de um arquivo de `agent/` (ou `none`). Assim as páginas de documentação usam os mesmos arquivos do agente.
 - `headings(texto)`: os títulos de um markdown (`level`, `text`, `id`), para montar índices.
 - `fetch(url, method="GET", headers={}, body=none, query={})`: chama uma API e devolve `status`, `ok`, `json`, `text`. Usa o cache do painel. Veja [Cache](/docs/cache).
-- `secret("NOME")`: um segredo do painel, só dentro de `fetch`. Veja [Segredos](/docs/segredos).
+- `env.NOME`: o valor de uma variável cadastrada no painel; vazio se ela não existe. Veja [Variáveis de ambiente](/docs/variaveis).
 - `now()`: a data e hora atual.
 - `not_found()`: responde 404 com a página `404.html` (ex.: um documento que não existe).
 

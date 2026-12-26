@@ -1,11 +1,11 @@
-// Cache, template secrets, general settings and the "about" page.
+// Cache, environment variables, general settings and the "about" page.
 import type { User } from "../auth.ts";
-import { apiSecrets, listApis } from "../agent/apis.ts";
+import { apiEnv, listApis } from "../agent/apis.ts";
 import { cacheRules, cacheSize, clearCache, validPattern } from "../cache.ts";
 import type { Ctx } from "../context.ts";
 import { readForm } from "../http.ts";
 import { rawDays } from "../analytics.ts";
-import { SECRET_NAME, auditLog, createSecret, deleteSecret, hostAllowed, listSecrets, redact, replaceSecret, resolveSecrets } from "../template-secrets.ts";
+import { ENV_NAME, type EnvVar } from "../env.ts";
 import { validTimeZone } from "../settings.ts";
 import { type View, button, done, field, form, formatBytes, formatDateTime, formatNumber, h, input, page, section, table, textarea } from "./ui.ts";
 
@@ -67,107 +67,77 @@ export async function clearCacheAction(ctx: Ctx, request: Request): Promise<Resp
   return done("/admin/cache", { ok: "cleared", count });
 }
 
-// ---------------------------------------------------------------- secrets
+// ---------------------------------------------------------------- environment variables
 
-/** Secrets used (by literal secret("X") in site/ or by an API) that are not configured. */
-export async function missingSecrets(ctx: Ctx): Promise<{ name: string; usedBy: string[] }[]> {
-  const configured = new Set((await listSecrets(ctx)).map((secret) => secret.name));
+/** Variables used (by env.NAME in site/ or by an API) that are not configured. */
+async function missingEnv(ctx: Ctx, configured: Set<string>): Promise<{ name: string; usedBy: string[] }[]> {
   const used = new Map<string, string[]>();
-  for (const name of ctx.manifest.secrets) used.set(name, ["site/"]);
-  for (const api of await listApis(ctx)) for (const name of apiSecrets(api)) used.set(name, [...(used.get(name) ?? []), `api:${api.name}`]);
+  for (const name of ctx.manifest.env) used.set(name, ["site/"]);
+  for (const api of await listApis(ctx)) for (const name of apiEnv(api)) used.set(name, [...(used.get(name) ?? []), `api:${api.name}`]);
   return [...used].filter(([name]) => !configured.has(name)).map(([name, usedBy]) => ({ name, usedBy })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function secretsPage(ctx: Ctx, view: View): Promise<Response> {
+export async function envPage(ctx: Ctx, view: View): Promise<Response> {
   const { t, lang, user } = view;
   const { timeZone } = await ctx.settings.get("general");
-  const [secrets, missing] = await Promise.all([listSecrets(ctx), missingSecrets(ctx)]);
+  const variables = await ctx.env.list();
+  const missing = await missingEnv(ctx, new Set(variables.map((variable) => variable.name)));
   const canWrite = user.can.write;
-  const rows = secrets.map((secret) => [
-    `<span class="mono">${h(secret.name)}</span>${secret.description ? `<br><span class="muted">${h(secret.description)}</span>` : ""}`,
-    `<span class="mono">••••${h(secret.last4)}</span>`,
-    `<span class="mono">${h(secret.hosts.join(", "))}</span>`,
-    `v${secret.version}<br><span class="muted">${h(formatDateTime(lang, timeZone, secret.updatedAt))} · ${h(secret.updatedBy)}</span>`,
-    `<div class="actions">${canWrite ? `<a class="btn ghost sm" href="/admin/secrets/${h(secret.name)}">${h(t("ui.edit"))}</a>` : ""}${user.can.admin ? form(`/admin/secrets/${secret.name}/delete`, button(t("ui.delete"), "danger"), { confirm: t("secrets.confirmDelete", { name: secret.name }) }) : ""}</div>`,
+  // A value may be a key: only who may change it sees it.
+  const shown = (value: string | null) => {
+    if (value === null) return `<span class="tag mid">${h(t("env.unreadable"))}</span>`;
+    return `<span class="mono">${canWrite ? h(value.length > 80 ? `${value.slice(0, 80)}…` : value) : "••••••••"}</span>`;
+  };
+  const rows = variables.map((variable) => [
+    `<span class="mono">${h(variable.name)}</span>${variable.description ? `<br><span class="muted">${h(variable.description)}</span>` : ""}`,
+    shown(variable.value),
+    `<span class="muted">${h(formatDateTime(lang, timeZone, variable.updatedAt))} · ${h(variable.updatedBy)}</span>`,
+    `<div class="actions">${canWrite ? `<a class="btn ghost sm" href="/admin/env/${h(variable.name)}">${h(t("ui.edit"))}</a>` : ""}${user.can.admin ? form(`/admin/env/${variable.name}/delete`, button(t("ui.delete"), "danger"), { confirm: t("env.confirmDelete", { name: variable.name }) }) : ""}</div>`,
   ]);
   const missingBlock = missing.length
-    ? section(t("secrets.missing"), `<p class="muted">${h(t("secrets.missingHint"))}</p>${table([t("secrets.name"), t("secrets.usedBy")], missing.map((item) => [`<span class="mono">${h(item.name)}</span>`, h(item.usedBy.join(", "))]), "")}`)
+    ? section(t("env.missing"), `<p class="muted">${h(t("env.missingHint"))}</p>${table([t("env.name"), t("env.usedBy")], missing.map((item) => [`<span class="mono">${h(item.name)}</span>`, h(item.usedBy.join(", "))]), "")}`)
     : "";
-  const create = canWrite ? section(t("secrets.add"), form("/admin/secrets", secretFields(view, null))) : "";
-  const audit = user.can.admin
-    ? section(t("secrets.audit"), table([t("secrets.when"), t("secrets.name"), t("secrets.action"), t("secrets.who")], (await auditLog(ctx, 100)).map((row) => [h(formatDateTime(lang, timeZone, row.ts)), `<span class="mono">${h(row.name)}</span>`, h(t(`secrets.actions.${row.action}`)), h(row.actor)]), t("ui.empty")))
+  const create = canWrite ? section(t("env.add"), form("/admin/env", envFields(view, null))) : "";
+  const history = user.can.admin
+    ? section(t("env.history"), table([t("env.when"), t("env.name"), t("env.action"), t("env.who")], (await ctx.env.history(100)).map((row) => [h(formatDateTime(lang, timeZone, row.ts)), `<span class="mono">${h(row.name)}</span>`, h(t(`env.actions.${row.action}`)), h(row.actor)]), t("ui.empty")))
     : "";
-  return page(view, t("nav.secrets"), `<p class="muted">${h(t("secrets.intro"))}</p>${missingBlock}${section(t("secrets.list"), table([t("secrets.name"), t("secrets.value"), t("secrets.hosts"), t("secrets.version"), ""], rows, t("ui.empty")))}${create}${audit}`);
+  return page(view, t("nav.env"), `<p class="muted">${h(t("env.intro"))}</p>${missingBlock}${section(t("env.list"), table([t("env.name"), t("env.value"), t("env.changed"), ""], rows, t("ui.empty")))}${create}${history}`);
 }
 
-function secretFields(view: View, current: { name: string; description: string; hosts: string[]; last4: string } | null): string {
+function envFields(view: View, current: EnvVar | null): string {
   const { t } = view;
   return `<div class="row">
-${field(t("secrets.name"), input("name", current?.name ?? "", { required: true, disabled: current !== null, pattern: "[A-Z][A-Z0-9_]{0,63}", placeholder: "WEATHER_API_KEY" }), t("secrets.nameHint"))}
-${field(t("secrets.value"), input("value", "", { type: "password", required: current === null, placeholder: current ? `••••${current.last4}` : "" }), current ? t("secrets.valueKept") : t("secrets.valueHint"))}
+${field(t("env.name"), input("name", current?.name ?? "", { required: true, disabled: current !== null, pattern: "[A-Z][A-Z0-9_]{0,63}", placeholder: "API_URL" }), t("env.nameHint"))}
+${field(t("env.value"), input("value", current?.value ?? "", { required: true }), t("env.valueHint"))}
 </div>
-${field(t("secrets.hosts"), input("hosts", current?.hosts.join(", ") ?? "", { required: true, placeholder: "api.example.com" }), t("secrets.hostsHint"))}
-${field(t("secrets.description"), textarea("description", current?.description ?? "", 2))}
+${field(t("env.description"), textarea("description", current?.description ?? "", 2))}
 ${button(t("ui.save"))}`;
 }
 
-export async function secretFormPage(ctx: Ctx, view: View, name: string): Promise<Response> {
+export async function envFormPage(ctx: Ctx, view: View, name: string): Promise<Response> {
   const { t } = view;
-  const secret = (await listSecrets(ctx)).find((item) => item.name === name);
-  if (!secret) return page(view, t("nav.secrets"), `<p class="flash error">${h(t("error.SECRET_NOT_FOUND"))}</p>`, 404);
-  return page(view, secret.name, `<p><a href="/admin/secrets">← ${h(t("nav.secrets"))}</a></p>${section(t("secrets.replace"), `<p class="muted">${h(t("secrets.replaceHint"))}</p>${form(`/admin/secrets/${secret.name}`, secretFields(view, secret))}`)}${section(t("secrets.test"), `<p class="muted">${h(t("secrets.testHint", { hosts: secret.hosts.join(", ") }))}</p>${form(`/admin/secrets/${secret.name}/test`, `${field(t("secrets.testUrl"), input("url", `https://${secret.hosts[0]!.replace(/^\*\./, "")}/`, { type: "url", required: true }))}<div class="row">${field(t("secrets.testHeader"), input("header", "Authorization"))}${field(t("secrets.testPrefix"), input("prefix", "Bearer "))}</div>${button(t("secrets.testRun"), "ghost")}`)}`)}`);
+  const variable = (await ctx.env.list()).find((item) => item.name === name);
+  if (!variable) return page(view, t("nav.env"), `<p class="flash error">${h(t("error.ENV_NOT_FOUND"))}</p>`, 404);
+  const unreadable = variable.value === null ? `<p class="flash error">${h(t("env.unreadableHint"))}</p>` : "";
+  return page(view, variable.name, `<p><a href="/admin/env">← ${h(t("nav.env"))}</a></p>${unreadable}${section(t("ui.edit"), form(`/admin/env/${variable.name}`, envFields(view, variable)))}`);
 }
 
-export async function createSecretAction(ctx: Ctx, request: Request, user: User): Promise<Response> {
+export async function createEnvAction(ctx: Ctx, request: Request, user: User): Promise<Response> {
   const data = await readForm(request);
-  const problem = await createSecret(ctx, { name: data.get("name").trim(), value: data.get("value"), description: data.get("description").trim(), hosts: data.get("hosts") }, user.email);
-  return done("/admin/secrets", problem ? { error: problem } : { ok: "saved" });
+  const problem = await ctx.env.create({ name: data.get("name").trim(), value: data.get("value").trim(), description: data.get("description").trim() }, user.email);
+  return done("/admin/env", problem ? { error: problem } : { ok: "saved" });
 }
 
-export async function replaceSecretAction(ctx: Ctx, request: Request, user: User, name: string): Promise<Response> {
+export async function saveEnvAction(ctx: Ctx, request: Request, user: User, name: string): Promise<Response> {
   const data = await readForm(request);
-  const problem = await replaceSecret(ctx, name, { value: data.get("value"), description: data.get("description").trim(), hosts: data.get("hosts") }, user.email);
-  return done(problem ? `/admin/secrets/${name}` : "/admin/secrets", problem ? { error: problem } : { ok: "saved" });
+  const problem = await ctx.env.update(name, { value: data.get("value").trim(), description: data.get("description").trim() }, user.email);
+  if (!problem) return done("/admin/env", { ok: "saved" });
+  return done(problem !== "ENV_NOT_FOUND" && ENV_NAME.test(name) ? `/admin/env/${name}` : "/admin/env", { error: problem });
 }
 
-export async function deleteSecretAction(ctx: Ctx, user: User, name: string): Promise<Response> {
-  const problem = await deleteSecret(ctx, name, user.email);
-  return done("/admin/secrets", problem ? { error: problem } : { ok: "deleted" });
-}
-
-/**
- * The test of a secret: a GET to an address of one of its hosts, with the
- * value in a header, showing only the status. The value is never shown.
- */
-export async function testSecretAction(ctx: Ctx, view: View, request: Request, name: string): Promise<Response> {
-  const { t } = view;
-  if (!SECRET_NAME.test(name)) return done("/admin/secrets", { error: "SECRET_NOT_FOUND" });
-  const secret = (await listSecrets(ctx)).find((item) => item.name === name);
-  if (!secret) return done("/admin/secrets", { error: "SECRET_NOT_FOUND" });
-  const data = await readForm(request);
-  const back = `<p><a href="/admin/secrets/${h(name)}">← ${h(name)}</a></p>`;
-  const resolved = (await resolveSecrets(ctx, [name])).get(name);
-  if (!resolved) return page(view, t("secrets.test"), `${back}<p class="flash error">${h(t("error.SECRET_UNREADABLE"))}</p>`);
-  let url: URL;
-  try {
-    url = new URL(data.get("url").trim());
-  } catch {
-    return page(view, t("secrets.test"), `${back}<p class="flash error">${h(t("error.URL_INVALID"))}</p>`);
-  }
-  if (url.protocol !== "https:" || !hostAllowed(url.hostname, resolved.hosts)) {
-    return page(view, t("secrets.test"), `${back}<p class="flash error">${h(t("secrets.testHostRefused", { host: url.hostname }))}</p>`);
-  }
-  const header = /^[A-Za-z0-9-]{1,64}$/.test(data.get("header")) ? data.get("header") : "Authorization";
-  const prefix = data.get("prefix").slice(0, 40);
-  let result: string;
-  try {
-    const response = await ctx.http.fetch(url.href, { headers: { [header]: `${prefix}${resolved.value}` }, signal: AbortSignal.timeout(10_000), redirect: "manual" });
-    await response.body?.cancel().catch(() => {});
-    result = `<p class="flash ${response.ok ? "ok" : "error"}">${h(t("secrets.testStatus", { status: response.status }))}</p>`;
-  } catch (error) {
-    result = `<p class="flash error">${h(t("secrets.testFailed", { reason: redact(error instanceof Error ? error.message : "error", [resolved.value]).slice(0, 200) }))}</p>`;
-  }
-  return page(view, t("secrets.test"), `${back}${result}`);
+export async function deleteEnvAction(ctx: Ctx, user: User, name: string): Promise<Response> {
+  const problem = await ctx.env.remove(name, user.email);
+  return done("/admin/env", problem ? { error: problem } : { ok: "deleted" });
 }
 
 // ---------------------------------------------------------------- settings (admin)

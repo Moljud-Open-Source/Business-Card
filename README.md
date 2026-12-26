@@ -14,7 +14,7 @@ Um template da Moljud, feito com [Redoma](https://github.com/Moljud-Open-Source/
 | Peça | Onde | O que faz |
 |---|---|---|
 | Páginas | `sandbox/site/` | HTML com uma linguagem de templates (um subconjunto do Jinja): `extends`, `include`, macros, laços, filtros, `markdown`. As rotas saem dos nomes dos arquivos, inclusive `docs/[slug].html`. |
-| Painel | `/admin` | Login pela Chancela. Visitas por dia e hora, origens, caminhos, lista de acessos com filtros e CSV, cache, segredos, configurações do agente. Em português, inglês e espanhol. |
+| Painel | `/admin` | Login pela Chancela. Visitas por dia e hora, origens, caminhos, lista de acessos com filtros e CSV, cache, variáveis de ambiente, configurações do agente. Em português, inglês e espanhol. |
 | Estatísticas | automático | Cada requisição conta como acesso. Um banco por dia, agregados à parte, retenção configurável (90 dias por padrão). |
 | Agente | `sandbox/agent/` | Um chat público que responde com base na sua documentação, com limites de tokens por dia e por IP. Pode chamar APIs que você cadastra no painel. |
 | Atualizações | `sync/` | `node sync/business-card.ts` traz a versão nova do núcleo. O arquivo lista tudo o que a atualização escreve; ela mostra o que muda e roda os testes antes de você publicar. |

@@ -1,5 +1,5 @@
 import type { Tests } from "../../../deps/testing.ts";
-import { Environment, FILTERS, SecretValue, TemplateError, TemplateFunction, headings, markdown } from "./index.ts";
+import { Environment, FILTERS, TemplateError, TemplateFunction, headings, markdown } from "./index.ts";
 
 // The engine is plain code: these tests call it directly, without the app.
 
@@ -155,38 +155,10 @@ export default function ({ test, assert }: Tests) {
     assert.equal(calls, [[[1], { b: 2 }, "state"]]);
   });
 
-  test("engine: secret() is opaque everywhere but ~ and functions that accept it", async () => {
-    let seen: unknown = null;
-    const environment = env({}, {
-      secret: new TemplateFunction("secret", (args) => new SecretValue([{ secret: String(args[0]) }])),
-      fetch: new TemplateFunction("fetch", (_args, kwargs) => {
-        seen = kwargs.headers;
-        return { ok: true };
-      }, true),
-      other: new TemplateFunction("other", () => "x"),
-    });
-    const bad = async (source: string) => {
-      try {
-        await environment.renderString(source);
-      } catch (error) {
-        assert((error as TemplateError).code === "SECRET_MISUSE", `${source}: ${(error as Error).message}`);
-        return;
-      }
-      throw new Error(`${source} should fail`);
-    };
-    await bad("{{ secret('K') }}");
-    await bad("{{ 'Bearer ' ~ secret('K') }}");
-    await bad("{{ secret('K') | upper }}");
-    await bad("{{ secret('K') | json }}");
-    await bad("{% if secret('K') == 'x' %}{% endif %}");
-    await bad("{% if secret('K') %}{% endif %}");
-    await bad("{% set k = secret('K') %}");
-    await bad("{% set h = {'a': 'b' ~ secret('K')} %}");
-    await bad("{{ other(secret('K')) }}");
-    await bad("{{ secret('K') + 'x' }}");
-    assert.equal(await environment.renderString("{% set r = fetch('https://x', headers={'Authorization': 'Bearer ' ~ secret('K')}) %}{{ r.ok }}"), "true");
-    assert(seen !== null && (seen as Record<string, unknown>).Authorization instanceof SecretValue);
-    assert.equal(((seen as Record<string, SecretValue>).Authorization).parts, [{ text: "Bearer " }, { secret: "K" }]);
+  test("engine: the globals of one render reach macros and imports, and never replace the environment's", async () => {
+    const environment = env({ "m.html": "{% macro who() %}{{ name }}{{ fixed }}{% endmacro %}", "x.html": '{% import "m.html" as m %}{{ m.who() }}' }, { fixed: "F" });
+    assert.equal(await environment.render("x.html", {}, null, { name: "A", fixed: "other" }), "AF");
+    assert.equal(await environment.render("x.html"), "F", "nothing stays for the next render");
   });
 
   test("markdown: blocks, inline, tables, no raw HTML, anchors", () => {

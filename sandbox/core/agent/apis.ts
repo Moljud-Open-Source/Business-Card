@@ -2,18 +2,18 @@
 //
 // The model never writes an address: it names a registered API, optionally one
 // of its allowed paths and some of its allowed query parameters. The address is
-// built here, from the registry. By default an API is GET only; secrets go in
-// headers or fixed parameters as {secret:NAME} and must allow the API's host.
+// built here, from the registry. By default an API is GET only. The address, the
+// headers and the fixed parameters may use the variables of /admin/env, as
+// {{ env.NAME }}: they are filled in here and the model never sees them.
 // Private and local addresses are refused (except on a local server), redirects
 // only stay on the same host, answers are cut at max_bytes and cached.
 import type { Ctx } from "../context.ts";
 import { cacheKey, readCache, writeCache } from "../cache.ts";
 import { parseJson } from "../db.ts";
-import { hostAllowed, redact, resolveSecrets } from "../template-secrets.ts";
 import { countApiCall } from "./limits.ts";
 
 export const API_NAME = /^[a-z][a-z0-9_]{0,39}$/;
-const PLACEHOLDER = /\{secret:([A-Z][A-Z0-9_]{0,63})\}/g;
+const PLACEHOLDER = /\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const MAX_REDIRECTS = 3;
 
 export interface ApiParam {
@@ -26,6 +26,7 @@ export interface AgentApi {
   name: string;
   description: string;
   method: string;
+  /** May hold {{ env.NAME }}, also as its whole beginning: "{{ env.API_URL }}/v1". */
   baseUrl: string;
   /** Paths the model may append to the address, with {placeholders}: "/items/{id}". Empty: only the address. */
   paths: string[];
@@ -85,14 +86,11 @@ export function validateApi(input: {
 }): AgentApi | ApiProblem {
   if (!API_NAME.test(input.name)) return "API_NAME_INVALID";
   if (!input.description.trim()) return "API_DESCRIPTION_REQUIRED";
-  let url: URL;
-  try {
-    url = new URL(input.baseUrl.trim());
-  } catch {
-    return "API_URL_INVALID";
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return "API_URL_INVALID";
-  if (url.username || url.password || url.hash) return "API_URL_INVALID";
+  const address = input.baseUrl.trim();
+  // The variables' values may change later, so an address that uses them is checked with stand-ins here and for real in each call.
+  const sample = address.replace(PLACEHOLDER, (_, _name, at: number) => (at === 0 ? "https://env.example" : "env"));
+  const url = sample.includes("{{") ? null : webAddress(sample);
+  if (!url) return "API_URL_INVALID";
   const method = input.method.toUpperCase();
   if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(method)) return "API_METHOD_INVALID";
   if (method !== "GET" && !input.allowWrite) return "API_METHOD_INVALID";
@@ -110,7 +108,7 @@ export function validateApi(input: {
     name: input.name,
     description: input.description.trim().slice(0, 1000),
     method,
-    baseUrl: url.href.replace(/\/$/, url.pathname === "/" ? "/" : ""),
+    baseUrl: sample === address ? url.href.replace(/\/$/, url.pathname === "/" ? "/" : "") : address,
     paths: paths as string[],
     params: (params as ApiParam[]).map((param) => ({ name: param.name, description: String(param.description ?? "").slice(0, 300), required: param.required === true })),
     fixed: fixed as Record<string, string>,
@@ -124,6 +122,16 @@ export function validateApi(input: {
     updatedAt: 0,
     updatedBy: "",
   };
+}
+
+/** The address when it is http(s), with no user, password or fragment. */
+function webAddress(text: string): URL | null {
+  try {
+    const url = new URL(text);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && !url.hash ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 function isStringMap(value: unknown): value is Record<string, string> {
@@ -149,10 +157,10 @@ export async function deleteApi(ctx: Ctx, name: string): Promise<boolean> {
   return (await ctx.stores.config.query("DELETE FROM agent_apis WHERE name = ? RETURNING name", name)).length > 0;
 }
 
-/** The template secrets an API uses ({secret:NAME} in headers and fixed parameters). */
-export function apiSecrets(api: AgentApi): string[] {
+/** The variables an API uses ({{ env.NAME }} in its address, headers and fixed parameters). */
+export function apiEnv(api: AgentApi): string[] {
   const names = new Set<string>();
-  for (const value of [...Object.values(api.headers), ...Object.values(api.fixed)]) for (const match of value.matchAll(PLACEHOLDER)) names.add(match[1]!);
+  for (const value of [api.baseUrl, ...Object.values(api.headers), ...Object.values(api.fixed)]) for (const match of value.matchAll(PLACEHOLDER)) names.add(match[1]!);
   return [...names];
 }
 
@@ -201,6 +209,20 @@ function pathMatches(template: string, path: string): boolean {
   return new RegExp(`^${pattern}$`).test(path);
 }
 
+/**
+ * Takes out of an answer the values that look like keys (12 or more characters,
+ * no spaces): an API may echo them, and the agent is public. An address or the
+ * API's own host is left, because its answers are full of them.
+ */
+function hideKeys(text: string, values: string[], host: string): string {
+  let out = text;
+  for (const value of values) {
+    if (!/^\S{12,}$/.test(value) || /^https?:/i.test(value) || host.includes(value.toLowerCase())) continue;
+    out = out.split(value).join("[hidden]").split(encodeURIComponent(value)).join("[hidden]");
+  }
+  return out;
+}
+
 export interface CallResult {
   ok: boolean;
   status?: number;
@@ -222,7 +244,15 @@ export async function callApi(ctx: Ctx, input: Record<string, unknown>, counts: 
   if (used > api.maxCalls) return { ok: false, error: `the api ${api.name} may be called at most ${api.maxCalls} time(s) per question` };
   counts.set(api.name, used);
 
-  const built = buildUrl(api, input);
+  const env = await ctx.env.values();
+  const names = apiEnv(api);
+  const missing = names.filter((variable) => !Object.hasOwn(env, variable));
+  if (missing.length > 0) return { ok: false, error: `the api is not configured (missing variable: ${missing.join(", ")})` };
+  const fill = (text: string) => text.replace(PLACEHOLDER, (_, variable: string) => env[variable]!);
+  const baseUrl = fill(api.baseUrl);
+  if (!webAddress(baseUrl)) return { ok: false, error: "the api is not configured (its address is not valid)" };
+
+  const built = buildUrl({ ...api, baseUrl }, input);
   if (typeof built === "string") return { ok: false, error: built };
   const url = built;
   if (!local && privateHost(url.hostname)) {
@@ -236,24 +266,18 @@ export async function callApi(ctx: Ctx, input: Record<string, unknown>, counts: 
     if (input.body !== undefined) body = typeof input.body === "string" ? input.body.slice(0, 20_000) : JSON.stringify(input.body).slice(0, 20_000);
   }
 
-  // Secrets of the registry go in headers and fixed parameters, and only to their hosts.
-  const names = apiSecrets(api);
-  const resolved = await resolveSecrets(ctx, names);
-  const values: string[] = [];
-  for (const secret of names) {
-    const found = resolved.get(secret);
-    if (!found) return { ok: false, error: `the api is not configured (secret ${secret} missing)` };
-    if (!hostAllowed(url.hostname, found.hosts)) return { ok: false, error: `the api is not configured (secret ${secret} may not go to ${url.hostname})` };
-    values.push(found.value);
-  }
-  const fill = (text: string) => text.replace(PLACEHOLDER, (_, secret: string) => resolved.get(secret)!.value);
   for (const [key, value] of Object.entries(api.fixed)) url.searchParams.set(key, fill(value));
   const headers = new Headers();
-  for (const [key, value] of Object.entries(api.headers)) headers.set(key, fill(value));
+  for (const [key, value] of Object.entries(api.headers)) {
+    try {
+      headers.set(key, fill(value));
+    } catch {
+      return { ok: false, error: `the api is not configured (the header ${key} has characters that cannot be sent)` };
+    }
+  }
   if (body !== undefined && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 
-  const versions = names.map((secret) => ({ name: secret, version: resolved.get(secret)!.version }));
-  const { key, tag } = await cacheKey(api.method, `api:${api.name}|${url.href}`, body ?? "", versions);
+  const key = await cacheKey(api.method, `api:${api.name}|${url.href}`, headers, body ?? "");
   if (api.cacheTtl > 0) {
     const cached = await readCache(ctx, key);
     if (cached && cached.expiresAt > Date.now()) {
@@ -262,7 +286,7 @@ export async function callApi(ctx: Ctx, input: Record<string, unknown>, counts: 
     }
   }
 
-  const shown = (text: string) => redact(text, values);
+  const shown = (text: string) => hideKeys(text, names.map((variable) => env[variable]!), url.host);
   try {
     let target = url;
     let response: Response | null = null;
@@ -270,7 +294,7 @@ export async function callApi(ctx: Ctx, input: Record<string, unknown>, counts: 
       response = await ctx.http.fetch(target.href, { method: api.method, headers, body, redirect: "manual", signal: AbortSignal.timeout(api.timeoutMs) });
       if (response.status < 300 || response.status >= 400 || !response.headers.get("Location")) break;
       const next = new URL(response.headers.get("Location")!, target);
-      // Redirects stay on the API's own host and scheme: the secrets never follow elsewhere.
+      // Redirects stay on the API's own host and scheme: its keys never follow elsewhere.
       if (next.host !== url.host || next.protocol !== url.protocol) {
         await countApiCall(ctx, api.name, true);
         return { ok: false, status: response.status, error: "the api redirected to another host; not followed" };
@@ -285,7 +309,7 @@ export async function callApi(ctx: Ctx, input: Record<string, unknown>, counts: 
     const clean = shown(text);
     const failed = response!.status >= 400;
     await countApiCall(ctx, api.name, failed);
-    if (!failed && api.cacheTtl > 0) await writeCache(ctx, key, `api:${api.name}`, tag, { status: response!.status, contentType: response!.headers.get("Content-Type") ?? "", body: clean }, api.cacheTtl);
+    if (!failed && api.cacheTtl > 0) await writeCache(ctx, key, `api:${api.name}`, { status: response!.status, contentType: response!.headers.get("Content-Type") ?? "", body: clean }, api.cacheTtl);
     return { ok: !failed, status: response!.status, body: clean, truncated };
   } catch (error) {
     await countApiCall(ctx, api.name, true);

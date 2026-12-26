@@ -1,7 +1,8 @@
 // Run by an update (sync/business-card.ts, under `after`), from the version
 // that was just copied in: changes the site's own files where a new version
 // needs it. Each migration runs once, when the update crosses its version.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const previous = process.env.SYNC_PREVIOUS_VERSION || "0.0.0";
 const current = existsSync("sandbox/core/VERSION") ? readFileSync("sandbox/core/VERSION", "utf8").trim() : "0.0.0";
@@ -13,8 +14,22 @@ function compare(a: string, b: string): number {
   return 0;
 }
 
+/** The template's secrets became environment variables: secret("NAME") is now env.NAME. */
+function secretsToEnv(): void {
+  if (!existsSync("sandbox/site")) return;
+  for (const name of readdirSync("sandbox/site", { recursive: true, encoding: "utf8" })) {
+    const path = join("sandbox/site", name);
+    if (!/\.(html?|xml|svg|css|m?js|json|txt|md|webmanifest|csv|ics)$/i.test(name)) continue;
+    const before = readFileSync(path, "utf8");
+    const after = before.replace(/\bsecret\(\s*(["'])([A-Z][A-Z0-9_]*)\1\s*\)/g, "env.$2");
+    if (after === before) continue;
+    writeFileSync(path, after);
+    process.stdout.write(`  ${path}: secret("NAME") is now env.NAME\n`);
+  }
+}
+
 const migrations: { version: string; run: () => void }[] = [
-  // Example: { version: "0.3.0", run: () => renameLabelKey("logo", "logoLight") },
+  { version: "0.3.0", run: secretsToEnv },
 ];
 for (const migration of migrations) {
   if (compare(migration.version, previous) > 0 && compare(migration.version, current) <= 0) {

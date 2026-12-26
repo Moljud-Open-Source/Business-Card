@@ -18,7 +18,7 @@
   <h2 id="pilares">Quatro peças, um projeto</h2>
   <div class="cards">
     {{ ui.card("Template", "Páginas em site/ com extends, include, macros, laços e markdown. Rotas saem dos nomes dos arquivos, inclusive [slug].", "/docs/engine", "site/") }}
-    {{ ui.card("Painel", "Em /admin, com login pela Chancela: visitas por dia e hora, origens, caminhos, exportação CSV, cache e segredos.", "/docs/backoffice", "/admin") }}
+    {{ ui.card("Painel", "Em /admin, com login pela Chancela: visitas por dia e hora, origens, caminhos, exportação CSV, cache e variáveis de ambiente.", "/docs/backoffice", "/admin") }}
     {{ ui.card("Agente", "Um chat público que lê agent/ e responde com limites de tokens e chamadas a APIs que você autoriza.", "/docs/agente", "agent/") }}
     {{ ui.card("Atualizações", "node sync/business-card.ts traz a versão nova do núcleo, mostra o que muda e testa tudo antes de você publicar.", "/docs/updates", "node sync/business-card.ts") }}
   </div>
@@ -30,7 +30,7 @@
     <p>Este próprio site é feito com o {{ label.product }}: a documentação que você lê em <a href="/docs">/docs</a> é a mesma que o agente usa para responder no canto da tela.</p>
     <ul class="checks">
       <li>Sem banco para configurar: as estatísticas ficam em bancos do próprio Worker.</li>
-      <li>Segredos fora do repositório, nunca impressos na página.</li>
+      <li>Chaves e endereços fora do repositório, em variáveis de ambiente.</li>
       <li>Três idiomas no painel: português, inglês e espanhol.</li>
     </ul>
   </div>

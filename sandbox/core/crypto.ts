@@ -1,7 +1,6 @@
-// What the backoffice stores and must never show again (the API keys of the
-// models, the template's secrets) is saved as typed in the
-// `config` database: no Worker secret is needed. Whoever can read that database
-// can read the values.
+// The API keys of the models and the environment variables are saved as typed in
+// the `config` database: no Worker secret is needed. Whoever can read that
+// database can read the values.
 import type { Secrets } from "../../deps/secrets.ts";
 
 function b64url(bytes: Uint8Array): string {

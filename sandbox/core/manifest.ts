@@ -7,14 +7,14 @@ import raw from "../site.gen.json" with { type: "json" };
 export interface Manifest {
   version: number;
   files: Record<string, string>;
-  /** Names used as secret("NAME") with a literal name in site/: the backoffice lists the ones not configured. */
-  secrets: string[];
+  /** Names used as env.NAME in site/: the backoffice lists the ones not configured. */
+  env: string[];
 }
 
 export const MANIFEST: Manifest = {
   version: typeof raw.version === "number" ? raw.version : 1,
   files: (raw.files ?? {}) as Record<string, string>,
-  secrets: Array.isArray(raw.secrets) ? (raw.secrets as string[]) : [],
+  env: Array.isArray(raw.env) ? (raw.env as string[]) : [],
 };
 
 /** Shell-style glob: `*` within a folder, `**` across folders, `?` one character. */

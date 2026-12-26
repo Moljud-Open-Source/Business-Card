@@ -10,6 +10,7 @@ import { backofficeRoutes } from "./backoffice/index.ts";
 import { pruneCache } from "./cache.ts";
 import { type Ctx, requestReason, requestRoute, requestUser } from "./context.ts";
 import { openStores } from "./db.ts";
+import { EnvStore } from "./env.ts";
 import type { Customization, Method } from "./extend.ts";
 import { fail } from "./http.ts";
 import { MANIFEST, type Manifest, listFiles } from "./manifest.ts";
@@ -31,6 +32,7 @@ export function createApp(deps: Deps, custom: Customization, manifest: Manifest 
     databases: deps.databases,
     stores,
     settings: new SettingsStore(stores.config),
+    env: new EnvStore(stores.config, deps.secrets),
     manifest,
     custom,
     version: VERSION,

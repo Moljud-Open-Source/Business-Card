@@ -1,7 +1,7 @@
 {% extends "_layouts/base.html" %}
 {% import "_macros.html" as ui %}
 {% block title %}Documentação · {{ label.product }}{% endblock %}
-{% set order = ["comecar", "estrutura", "engine", "backoffice", "analytics", "agente", "apis", "segredos", "cache", "updates", "personalizar", "faq"] %}
+{% set order = ["comecar", "estrutura", "engine", "backoffice", "analytics", "agente", "apis", "variaveis", "cache", "updates", "personalizar", "faq"] %}
 {% set docs = files("docs/*.md", "agent") %}
 {% block body %}
 <section class="wrap page-head">

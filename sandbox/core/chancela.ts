@@ -19,8 +19,8 @@ export type Ctx = { secrets: Secrets; http: Http };
 /**
  * What a person may do in the backoffice.
  * - read: see the dashboard and the analytics, and export them (`readAll`);
- * - write: configure the agent, its APIs and the cache, and create or replace the template's secrets (`writeAll`);
- * - admin: also delete secrets, see their audit log and set the data retention (an administrator or the root of Chancela).
+ * - write: configure the agent, its APIs and the cache, and create or change environment variables (`writeAll`);
+ * - admin: also delete environment variables, see their history and set the data retention (an administrator or the root of Chancela).
  */
 export type Can = { read: boolean; write: boolean; admin: boolean };
 

@@ -1,7 +1,7 @@
 // The agent's pages: models and limits, and the APIs it may call.
 import type { User } from "../auth.ts";
 import { apiCallStats, usageToday } from "../agent/limits.ts";
-import { type AgentApi, apiSecrets, callApi, deleteApi, getApi, listApis, saveApi, validateApi } from "../agent/apis.ts";
+import { type AgentApi, apiEnv, callApi, deleteApi, getApi, listApis, saveApi, validateApi } from "../agent/apis.ts";
 import { callModel, ProviderError } from "../agent/providers.ts";
 import { agentTools } from "../agent/tools.ts";
 import type { Ctx } from "../context.ts";
@@ -9,7 +9,6 @@ import { last4, readStored } from "../crypto.ts";
 import { isLocal, readForm } from "../http.ts";
 import { LANGUAGES, translate } from "../i18n.ts";
 import type { ModelSettings, PublicMessage } from "../settings.ts";
-import { listSecrets } from "../template-secrets.ts";
 import { type View, button, checkbox, done, errorText, field, form, formatDateTime, formatDuration, formatNumber, h, input, page, section, select, table, textarea } from "./ui.ts";
 
 const MESSAGE_KINDS: PublicMessage[] = ["disabled", "limit"];
@@ -209,8 +208,7 @@ export async function testModelAction(ctx: Ctx, view: View, request: Request): P
 
 export async function apisPage(ctx: Ctx, view: View): Promise<Response> {
   const { t, lang, user } = view;
-  const [apis, stats, secrets] = await Promise.all([listApis(ctx), apiCallStats(ctx), listSecrets(ctx)]);
-  const configured = new Set(secrets.map((secret) => secret.name));
+  const [apis, stats, env] = await Promise.all([listApis(ctx), apiCallStats(ctx), ctx.env.values()]);
   const totals = new Map<string, { calls: number; failures: number }>();
   for (const row of stats) {
     const total = totals.get(row.name) ?? { calls: 0, failures: 0 };
@@ -219,10 +217,10 @@ export async function apisPage(ctx: Ctx, view: View): Promise<Response> {
     totals.set(row.name, total);
   }
   const rows = apis.map((api) => {
-    const missing = apiSecrets(api).filter((name) => !configured.has(name));
+    const missing = apiEnv(api).filter((name) => !Object.hasOwn(env, name));
     const total = totals.get(api.name);
     return [
-      `<a href="/admin/agent/apis/${h(api.name)}"><span class="mono">${h(api.name)}</span></a>${api.active ? "" : ` <span class="tag">${h(t("apis.inactive"))}</span>`}${missing.length ? ` <span class="tag mid">${h(t("apis.missingSecrets", { names: missing.join(", ") }))}</span>` : ""}`,
+      `<a href="/admin/agent/apis/${h(api.name)}"><span class="mono">${h(api.name)}</span></a>${api.active ? "" : ` <span class="tag">${h(t("apis.inactive"))}</span>`}${missing.length ? ` <span class="tag mid">${h(t("apis.missingEnv", { names: missing.join(", ") }))}</span>` : ""}`,
       `${h(api.method)} <span class="mono">${h(api.baseUrl)}</span>`,
       h(api.description.slice(0, 140)),
       `<span class="num">${h(total ? t("apis.callsShort", { calls: formatNumber(lang, total.calls), failures: formatNumber(lang, total.failures) }) : "0")}</span>`,
@@ -244,12 +242,12 @@ export async function apiFormPage(ctx: Ctx, view: View, name: string | null): Pr
 ${field(t("apis.name"), input("name", a.name, { required: true, disabled: off || api !== null, pattern: "[a-z][a-z0-9_]{0,39}" }), t("apis.nameHint"))}
 ${field(t("apis.method"), select("method", a.method, [["GET", "GET"], ["POST", "POST"], ["PUT", "PUT"], ["PATCH", "PATCH"], ["DELETE", "DELETE"]], off))}
 </div>
-${field(t("apis.address"), input("baseUrl", a.baseUrl, { type: "url", required: true, disabled: off }))}
+${field(t("apis.address"), input("baseUrl", a.baseUrl, { required: true, disabled: off }), t("apis.envHint"))}
 ${field(t("apis.description"), textarea("description", a.description, 3, off), t("apis.descriptionHint"))}
 ${field(t("apis.paths"), textarea("paths", JSON.stringify(a.paths, null, 2), 3, off), t("apis.pathsHint"))}
 ${field(t("apis.params"), textarea("params", JSON.stringify(a.params, null, 2), 4, off), t("apis.paramsHint"))}
-${field(t("apis.fixed"), textarea("fixed", JSON.stringify(a.fixed, null, 2), 3, off), t("apis.secretsHint"))}
-${field(t("apis.headers"), textarea("headers", JSON.stringify(a.headers, null, 2), 3, off), t("apis.secretsHint"))}
+${field(t("apis.fixed"), textarea("fixed", JSON.stringify(a.fixed, null, 2), 3, off), t("apis.envHint"))}
+${field(t("apis.headers"), textarea("headers", JSON.stringify(a.headers, null, 2), 3, off), t("apis.envHint"))}
 <div class="row">
 ${field(t("apis.timeout"), input("timeoutMs", a.timeoutMs, { type: "number", min: 500, max: 30000, disabled: off }))}
 ${field(t("apis.maxBytes"), input("maxBytes", a.maxBytes, { type: "number", min: 100, max: 1000000, disabled: off }))}

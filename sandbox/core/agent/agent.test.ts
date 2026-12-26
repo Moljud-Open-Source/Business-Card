@@ -184,15 +184,42 @@ export default function ({ test, assert }: Tests) {
     assert.equal(typeof validateApi({ ...api(), method: "POST", allowWrite: true, baseUrl: "https://a.test", paths: "[]", params: "[]", fixed: "{}", headers: "{}" } as never), "object");
   });
 
-  test("agent APIs send secrets only to their hosts and never show them", async () => {
-    const { ctx } = await kit({ http: async (request) => new Response(`echo ${request.headers.get("x-key")}`) });
-    const { createSecret } = await import("../template-secrets.ts");
-    await createSecret(ctx, { name: "WEATHER_KEY", value: "wk-very-secret-9999", description: "", hosts: "api.weather.test" }, "test");
-    await saveApi(ctx, api({ headers: '{"X-Key": "{secret:WEATHER_KEY}"}' }), "test", true);
-    await saveApi(ctx, api({ name: "other", baseUrl: "https://other.test/", headers: '{"X-Key": "{secret:WEATHER_KEY}"}', paths: "[]" }), "test", true);
-    const ok = await callApi(ctx, { name: "weather", path: "/cities/rio" }, new Map(), false);
-    assert.equal(ok.body, "echo [secret]");
-    const refused = await callApi(ctx, { name: "other" }, new Map(), false);
-    assert.equal(refused.error, "the api is not configured (secret WEATHER_KEY may not go to other.test)");
+  test("agent APIs: variables fill the address, headers and fixed parameters; keys never come back", async () => {
+    const seen: string[] = [];
+    const { ctx } = await kit({
+      http: async (request) => {
+        seen.push(`${request.url} ${request.headers.get("x-key")}`);
+        return new Response(`echo ${request.headers.get("x-key")} ${request.url}`);
+      },
+    });
+    const call = (name: string, path?: string) => callApi(ctx, { name, path }, new Map(), false);
+    await saveApi(ctx, api({ baseUrl: "{{ env.API_URL }}/v1", headers: '{"X-Key": "{{env.WEATHER_KEY}}"}', fixed: '{"city": "{{ env.CITY }}"}', maxBytes: 1000, cacheTtl: 60 }), "test", true);
+    assert.equal((await call("weather", "/cities/rio")).error, "the api is not configured (missing variable: API_URL, WEATHER_KEY, CITY)");
+    const set = (name: string, value: string) => ctx.env.create({ name, value, description: "" }, "test");
+    await set("API_URL", "https://api.weather.test");
+    await set("WEATHER_KEY", "wk-very-secret-9999");
+    await set("CITY", "rio");
+    assert.equal((await call("weather", "/cities/rio")).body, "echo [hidden] https://api.weather.test/v1/cities/rio?city=rio", "ordinary values stay in the answer");
+    assert.equal(seen, ["https://api.weather.test/v1/cities/rio?city=rio wk-very-secret-9999"]);
+    assert.equal((await call("weather", "/cities/rio")).cached, true);
+    await ctx.env.update("WEATHER_KEY", { value: "wk-another-secret-1", description: "" }, "test");
+    assert.equal((await call("weather", "/cities/rio")).cached, undefined, "a new key does not get the old key's answer");
+
+    // What a variable holds is checked in the call: private addresses and values that are no address are refused.
+    await ctx.env.update("API_URL", { value: "http://169.254.169.254", description: "" }, "test");
+    assert.equal((await call("weather", "/cities/rio")).error, "the address of this api is private");
+    await ctx.env.update("API_URL", { value: "api.weather.test", description: "" }, "test");
+    assert.equal((await call("weather", "/cities/rio")).error, "the api is not configured (its address is not valid)");
+    await ctx.env.update("WEATHER_KEY", { value: "chave-🔑", description: "" }, "test");
+    await ctx.env.update("API_URL", { value: "https://api.weather.test", description: "" }, "test");
+    assert.equal((await call("weather", "/cities/rio")).error, "the api is not configured (the header X-Key has characters that cannot be sent)");
+    const address = (baseUrl: string) => {
+      try {
+        return api({ baseUrl }).baseUrl;
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    assert.equal([address("https://a.test/{{ env.X }}/b"), address("https://a.test/{{ nope }}"), address("{{ env.X }}@x")], ["https://a.test/{{ env.X }}/b", "API_URL_INVALID", "API_URL_INVALID"]);
   });
 }

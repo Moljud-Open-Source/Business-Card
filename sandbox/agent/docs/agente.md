@@ -16,7 +16,7 @@ O chat aparece por `site/_partials/agent-widget.html`, incluído no layout. Apag
 - Os outros arquivos de `agent/`, com as ferramentas `list_files` e `read_file`. Aqui, `agent/docs/*.md` são também as páginas `/docs`: uma fonte só para o site e o agente.
 - As APIs de `/admin/agent/apis`, com a ferramenta `call_api`. Veja [APIs do agente](/docs/apis).
 
-Ele não lê `site/`, os segredos nem as configurações.
+Ele não lê `site/`, as variáveis de ambiente nem as configurações.
 
 ## Limites de uso
 

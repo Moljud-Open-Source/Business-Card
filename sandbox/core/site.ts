@@ -14,9 +14,8 @@ import type { Ctx } from "./context.ts";
 import { sitePage } from "./http.ts";
 import { LABEL_DATA } from "./label.ts";
 import { listFiles, readFile } from "./manifest.ts";
-import { type RenderState, fetchFunction, newRenderState } from "./fetcher.ts";
-import { redact } from "./template-secrets.ts";
-import { Environment, FILTERS, type Filter, RenderFailure, SecretValue, TemplateError, TemplateFunction, headings, stringify } from "./template/index.ts";
+import { fetchFunction, newRenderState } from "./fetcher.ts";
+import { Environment, FILTERS, type Filter, RenderFailure, TemplateError, TemplateFunction, headings, stringify } from "./template/index.ts";
 
 export interface SiteRoute {
   /** The pattern recorded by the analytics: "/docs/:slug". */
@@ -141,11 +140,6 @@ export function siteEnvironment(ctx: Ctx): Environment {
     }),
     headings: new TemplateFunction("headings", (args) => headings(stringify(args[0]))),
     fetch: fetchFunction(),
-    secret: new TemplateFunction("secret", (args) => {
-      const name = stringify(args[0]);
-      if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name)) throw new RenderFailure(`secret(${JSON.stringify(name)}): names use capital letters, digits and "_".`);
-      return new SecretValue([{ secret: name }]);
-    }),
     now: new TemplateFunction("now", () => new Date().toISOString()),
     not_found: notFoundFunction,
   };
@@ -158,24 +152,12 @@ export interface Rendered {
   contentType: string;
 }
 
-/** Renders a site file. Throws TemplateError; values of secrets never reach the output or the message. */
+/** Renders a site file, with the variables of /admin/env as `env`. Throws TemplateError. */
 export async function renderFile(ctx: Ctx, env: Environment, file: string, request: Request, params: Record<string, string>): Promise<Rendered> {
   const vars: Record<string, unknown> = { request: requestVars(request, params) };
   if (ctx.custom.beforeRender) await ctx.custom.beforeRender(request, vars);
-  const state: RenderState = newRenderState(ctx);
-  try {
-    const body = await env.render(file, vars, state);
-    for (const value of state.opened) {
-      if (value.length >= 4 && body.includes(value)) throw new TemplateError("A secret's value reached the page. It was not sent.", file, 0, "SECRET_MISUSE");
-    }
-    return { body, contentType: contentTypeOf(file) };
-  } catch (error) {
-    if (error instanceof TemplateError) {
-      const clean = new TemplateError(redact(error.message.replace(/^[^:]+:\d+: /, ""), state.opened), error.file, error.line, error.code);
-      throw clean;
-    }
-    throw new Error(redact(error instanceof Error ? error.message : String(error), state.opened));
-  }
+  const body = await env.render(file, vars, newRenderState(ctx), { env: await ctx.env.values() });
+  return { body, contentType: contentTypeOf(file) };
 }
 
 export type SiteAnswer = { response: Response; pattern: string };

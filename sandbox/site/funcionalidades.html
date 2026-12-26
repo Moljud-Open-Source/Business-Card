@@ -1,6 +1,6 @@
 {% extends "_layouts/base.html" %}
 {% block title %}Funcionalidades · {{ label.product }}{% endblock %}
-{% block description %}Tudo o que o {{ label.product }} faz: engine de templates, painel, estatísticas, agente de IA, cache, segredos e atualizações.{% endblock %}
+{% block description %}Tudo o que o {{ label.product }} faz: engine de templates, painel, estatísticas, agente de IA, cache, variáveis de ambiente e atualizações.{% endblock %}
 {% set groups = [
   {"title": "Template", "doc": "engine", "items": [
     "Herança de layouts com extends e block",
@@ -26,11 +26,11 @@
     "Teste do modelo e da chave no painel, antes de salvar",
     "Ferramentas para ler a documentação e chamar APIs autorizadas",
   ]},
-  {"title": "Cache e segredos", "doc": "segredos", "items": [
+  {"title": "Cache e variáveis de ambiente", "doc": "variaveis", "items": [
     "Cache das chamadas de fetch() com regras por endereço",
     "Resposta antiga quando a API está fora do ar",
-    "Segredos com AES-GCM, restritos aos hosts que você permitir",
-    "Registro de quem criou, trocou ou apagou cada segredo",
+    "Variáveis de ambiente para usar nas páginas e nas APIs do agente",
+    "Registro de quem criou, mudou ou apagou cada variável",
   ]},
   {"title": "Atualizações", "doc": "updates", "items": [
     "node sync/business-card.ts em duas etapas, com a lista de tudo o que muda",

@@ -1,14 +1,14 @@
 // The backoffice's routes and who may use each. The permission table:
 //   read  (readAll):  dashboard, analytics, CSV export, every page in read-only form
-//   write (writeAll): agent settings, agent APIs, cache, create/replace secrets
-//   admin:            delete secrets, the secrets' audit log, settings (retention, time zone)
+//   write (writeAll): agent settings, agent APIs, cache, create/change environment variables
+//   admin:            delete environment variables, their history, settings (retention, time zone)
 import type { Route } from "../app.ts";
 import { type Need, type User, guard } from "../auth.ts";
 import type { Ctx } from "../context.ts";
 import { fail, readForm, sameOrigin } from "../http.ts";
 import { LANGUAGES, LANGUAGE_COOKIE, pickLanguage } from "../i18n.ts";
 import { agentPage, apiFormPage, apisPage, deleteApiAction, limitsPage, messagesPage, modelsPage, saveAgent, saveApiAction, saveLimits, saveMessages, saveModel, testApiAction, testModelAction } from "./agent.ts";
-import { aboutPage, addCacheRule, cachePage, clearCacheAction, createSecretAction, deleteCacheRule, deleteSecretAction, replaceSecretAction, saveCacheSettings, saveSettings, secretFormPage, secretsPage, settingsPage, testSecretAction } from "./data.ts";
+import { aboutPage, addCacheRule, cachePage, clearCacheAction, createEnvAction, deleteCacheRule, deleteEnvAction, envFormPage, envPage, saveCacheSettings, saveEnvAction, saveSettings, settingsPage } from "./data.ts";
 import { analyticsPage, dashboardJson, dashboardPage, viewsCsv, viewsJson } from "./dashboard.ts";
 import { type View, viewOf } from "./ui.ts";
 
@@ -62,12 +62,11 @@ export function backofficeRoutes(route: Route, ctx: Ctx): void {
   at("POST", "/admin/cache/rules/delete", "write", (request) => deleteCacheRule(ctx, request));
   at("POST", "/admin/cache/clear", "write", (request) => clearCacheAction(ctx, request));
 
-  at("GET", "/admin/secrets", "read", (_request, view) => secretsPage(ctx, view));
-  at("POST", "/admin/secrets", "write", (request, _view, user) => createSecretAction(ctx, request, user));
-  at("GET", "/admin/secrets/:name", "write", (_request, view, _user, params) => secretFormPage(ctx, view, params.name!));
-  at("POST", "/admin/secrets/:name", "write", (request, _view, user, params) => replaceSecretAction(ctx, request, user, params.name!));
-  at("POST", "/admin/secrets/:name/test", "write", (request, view, _user, params) => testSecretAction(ctx, view, request, params.name!));
-  at("POST", "/admin/secrets/:name/delete", "admin", (_request, _view, user, params) => deleteSecretAction(ctx, user, params.name!));
+  at("GET", "/admin/env", "read", (_request, view) => envPage(ctx, view));
+  at("POST", "/admin/env", "write", (request, _view, user) => createEnvAction(ctx, request, user));
+  at("GET", "/admin/env/:name", "write", (_request, view, _user, params) => envFormPage(ctx, view, params.name!));
+  at("POST", "/admin/env/:name", "write", (request, _view, user, params) => saveEnvAction(ctx, request, user, params.name!));
+  at("POST", "/admin/env/:name/delete", "admin", (_request, _view, user, params) => deleteEnvAction(ctx, user, params.name!));
 
   at("GET", "/admin/settings", "admin", (_request, view) => settingsPage(ctx, view));
   at("POST", "/admin/settings", "admin", (request, _view, user) => saveSettings(ctx, request, user));

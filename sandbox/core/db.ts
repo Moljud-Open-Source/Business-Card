@@ -2,13 +2,26 @@
 // append-only (Redoma refuses an edited one), so an update of the template only
 // ever adds statements at the end of a list, and a site's data survives it.
 //
-//   config         settings of the backoffice, cache rules, the template's secrets,
+//   config         settings of the backoffice, cache rules, the environment variables,
 //                  the APIs the agent may call
 //   cache          responses of `fetch` in templates and of the agent's APIs
 //   stats          analytics aggregates: per hour and route, per day and dimension
 //   views-YYYY-MM-DD   raw views of one day (in the backoffice's time zone)
 //   agent-usage    tokens per day and address; API call counts
 import type { Database, Databases } from "../../deps/databases.ts";
+
+/** Rewrites every "{secret:NAME}" of a column of agent_apis as "{{ env.NAME }}": each step moves one from `rest` to `done`. */
+const secretsToEnv = (column: string) => {
+  const from = "substr(rest, instr(rest, '{secret:') + 8)";
+  return `UPDATE agent_apis SET ${column} = (
+    WITH RECURSIVE step (done, rest) AS (
+      SELECT '', ${column}
+      UNION ALL
+      SELECT done || substr(rest, 1, instr(rest, '{secret:') - 1) || '{{ env.' || substr(${from}, 1, instr(${from}, '}') - 1) || ' }}', substr(${from}, instr(${from}, '}') + 1)
+        FROM step WHERE instr(rest, '{secret:') > 0)
+    SELECT done || rest FROM step WHERE instr(rest, '{secret:') = 0)
+  WHERE instr(${column}, '{secret:') > 0`;
+};
 
 export const CONFIG_MIGRATIONS = [
   "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
@@ -33,6 +46,13 @@ export const CONFIG_MIGRATIONS = [
   // The agent's protection page (Turnstile, request limits, blocks) was removed: its data, a secret included, goes too.
   "DROP TABLE blocks",
   "DELETE FROM settings WHERE key IN ('abuse', 'session_key')",
+  // The template's secrets became environment variables: same names and values, no list of hosts.
+  "CREATE TABLE env_vars (name TEXT PRIMARY KEY, value TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+  "INSERT INTO env_vars (name, value, description, updated_by, updated_at) SELECT name, value, description, updated_by, updated_at FROM template_secrets",
+  "DROP TABLE template_secrets",
+  "ALTER TABLE secret_audit RENAME TO env_audit",
+  secretsToEnv("headers"),
+  secretsToEnv("fixed"),
 ];
 
 export const CACHE_MIGRATIONS = [
@@ -40,6 +60,8 @@ export const CACHE_MIGRATIONS = [
     content_type TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, stored_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
   "CREATE INDEX entries_url ON entries (url)",
   "CREATE INDEX entries_expires ON entries (expires_at)",
+  // The key now covers the headers, so a changed variable needs no tag to drop its answers.
+  "ALTER TABLE entries DROP COLUMN secrets",
 ];
 
 export const STATS_MIGRATIONS = [

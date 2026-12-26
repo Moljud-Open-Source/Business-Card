@@ -5,7 +5,7 @@
 // ("_layouts/base.html"). Values from the outside are plain JSON-like data:
 // attributes are read only from an object's own keys, never from prototypes.
 import { type Expr, type Node, type Template, parse } from "./parser.ts";
-import { RenderFailure, SECRET_MISUSE, SafeString, type SecretPart, SecretValue, TemplateError, escapeHtml, holdsSecret } from "./values.ts";
+import { RenderFailure, SafeString, TemplateError, escapeHtml } from "./values.ts";
 
 /** Where a function or filter is being called from, and the state of the current render. */
 export interface CallContext {
@@ -18,15 +18,13 @@ export interface CallContext {
 
 export type Filter = (value: unknown, args: unknown[], kwargs: Record<string, unknown>, ctx: CallContext) => unknown;
 
-/** A function a template can call. Only functions marked `acceptsSecrets` receive opaque secrets. */
+/** A function a template can call. */
 export class TemplateFunction {
   readonly name: string;
   readonly fn: (args: unknown[], kwargs: Record<string, unknown>, ctx: CallContext) => unknown;
-  readonly acceptsSecrets: boolean;
-  constructor(name: string, fn: (args: unknown[], kwargs: Record<string, unknown>, ctx: CallContext) => unknown, acceptsSecrets = false) {
+  constructor(name: string, fn: (args: unknown[], kwargs: Record<string, unknown>, ctx: CallContext) => unknown) {
     this.name = name;
     this.fn = fn;
-    this.acceptsSecrets = acceptsSecrets;
   }
 }
 
@@ -72,6 +70,8 @@ const MAX_OUTPUT = 8 * 1024 * 1024;
 
 interface Run {
   state: unknown;
+  /** Globals of this render only; the environment's win over them. */
+  globals: Record<string, unknown>;
   depth: number;
   steps: number;
   size: number;
@@ -114,11 +114,11 @@ export class Environment {
     return clean !== null && (this.#cache.has(clean) || this.#load(clean) !== null);
   }
 
-  /** Render the template at `path` with `vars` on top of the globals. */
-  async render(path: string, vars: Record<string, unknown> = {}, state: unknown = null): Promise<string> {
+  /** Render the template at `path` with `vars` on top of the globals. `globals` are seen by macros and imported templates too; `vars` are not. */
+  async render(path: string, vars: Record<string, unknown> = {}, state: unknown = null, globals: Record<string, unknown> = {}): Promise<string> {
     const template = this.template(path);
-    const run: Run = { state, depth: 0, steps: 0, size: 0 };
-    const scope = new Scope(this.#globalScope());
+    const run: Run = { state, globals, depth: 0, steps: 0, size: 0 };
+    const scope = new Scope(this.#globalScope(run));
     for (const [key, value] of Object.entries(vars)) scope.vars.set(key, value);
     return this.#renderTemplate(template, scope, run, new Map());
   }
@@ -126,15 +126,15 @@ export class Environment {
   /** Render a template given as text (used by tests and by the live examples of the docs). */
   async renderString(source: string, vars: Record<string, unknown> = {}, name = "inline.html", state: unknown = null): Promise<string> {
     const template = parse(source, name);
-    const run: Run = { state, depth: 0, steps: 0, size: 0 };
-    const scope = new Scope(this.#globalScope());
+    const run: Run = { state, globals: {}, depth: 0, steps: 0, size: 0 };
+    const scope = new Scope(this.#globalScope(run));
     for (const [key, value] of Object.entries(vars)) scope.vars.set(key, value);
     return this.#renderTemplate(template, scope, run, new Map());
   }
 
-  #globalScope(): Scope {
+  #globalScope(run: Run): Scope {
     const scope = new Scope(null);
-    for (const [key, value] of Object.entries(this.globals)) scope.vars.set(key, value);
+    for (const [key, value] of Object.entries({ ...run.globals, ...this.globals })) scope.vars.set(key, value);
     return scope;
   }
 
@@ -192,7 +192,6 @@ export class Environment {
         }
         case "for": {
           const iterable = await this.#eval(node.iter, file, scope, run);
-          if (holdsSecret(iterable)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
           const items = toList(iterable);
           if (items.length === 0) return await this.#nodes(node.else, file, scope, run, blocks, out);
           for (let index = 0; index < items.length; index++) {
@@ -215,7 +214,6 @@ export class Environment {
         }
         case "set": {
           const value = await this.#eval(node.e, file, scope, run);
-          if (holdsSecret(value)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
           if (node.targets.length === 1) scope.vars.set(node.targets[0]!, value);
           else {
             const parts = Array.isArray(value) ? value : [];
@@ -286,7 +284,7 @@ export class Environment {
     const path = await this.#eval(e, file, scope, run);
     if (typeof path !== "string") throw new RenderFailure("{% import %} needs a template path in quotes.");
     const template = this.template(path, file, line);
-    const own = new Scope(this.#globalScope());
+    const own = new Scope(this.#globalScope(run));
     run.depth++;
     try {
       if (run.depth > this.maxDepth) throw new RenderFailure(`Templates nest more than ${this.maxDepth} levels.`, "TEMPLATE_TOO_DEEP");
@@ -299,10 +297,9 @@ export class Environment {
     return Object.fromEntries(own.vars);
   }
 
-  /** A value as text in the output. Opaque secrets never reach it. */
+  /** A value as text in the output. */
   print(value: unknown, mode: "html" | "none"): string {
     if (value instanceof SafeString) return value.value;
-    if (holdsSecret(value)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
     const text = stringify(value);
     return mode === "html" ? escapeHtml(text) : text;
   }
@@ -330,7 +327,6 @@ export class Environment {
           const at = key < 0 ? target.length + key : key;
           return Array.isArray(target) ? target[at] : target[at];
         }
-        if (holdsSecret(key)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
         return getAttr(target, String(key));
       }
       case "list": {
@@ -342,7 +338,6 @@ export class Environment {
         const dict: Record<string, unknown> = {};
         for (const [key, value] of e.entries) {
           const name = await this.#eval(key, file, scope, run);
-          if (holdsSecret(name)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
           Object.defineProperty(dict, stringify(name), { value: await this.#eval(value, file, scope, run), enumerable: true, writable: true, configurable: true });
         }
         return dict;
@@ -353,7 +348,6 @@ export class Environment {
       }
       case "neg": {
         const value = await this.#eval(e.a, file, scope, run);
-        if (holdsSecret(value)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
         return -toNumber(value);
       }
       case "cond":
@@ -384,7 +378,6 @@ export class Environment {
         for (const arg of e.args) args.push(await this.#eval(arg, file, scope, run));
         const kwargs: Record<string, unknown> = {};
         for (const [key, arg] of e.kwargs) kwargs[key] = await this.#eval(arg, file, scope, run);
-        if (holdsSecret(value) || holdsSecret(args) || holdsSecret(kwargs)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
         return await filter(value, args, kwargs, { file, line: e.line, state: run.state, env: this });
       }
       case "call": {
@@ -394,11 +387,9 @@ export class Environment {
         const kwargs: Record<string, unknown> = {};
         for (const [key, arg] of e.kwargs) kwargs[key] = await this.#eval(arg, file, scope, run);
         if (callee instanceof TemplateFunction) {
-          if (!callee.acceptsSecrets && (holdsSecret(args) || holdsSecret(kwargs))) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
           return await callee.fn(args, kwargs, { file, line: e.line, state: run.state, env: this });
         }
         if (callee instanceof Macro) {
-          if (holdsSecret(args) || holdsSecret(kwargs)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
           return this.#callMacro(callee, args, kwargs, run);
         }
         throw new RenderFailure(callee === undefined ? "Calling something that is not defined." : "Calling something that is not a function or macro.");
@@ -461,7 +452,6 @@ export function stringify(value: unknown): string {
 }
 
 export function truthy(value: unknown): boolean {
-  if (value instanceof SecretValue) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
   if (value instanceof SafeString) return value.value !== "";
   if (Array.isArray(value)) return value.length > 0;
   if (value !== null && typeof value === "object") return Object.keys(value).length > 0 || value instanceof TemplateFunction || value instanceof Macro;
@@ -486,13 +476,12 @@ export function toList(value: unknown): unknown[] {
 }
 
 function plain(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof SafeString) && !(value instanceof SecretValue) && !(value instanceof TemplateFunction) && !(value instanceof Macro);
+  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof SafeString) && !(value instanceof TemplateFunction) && !(value instanceof Macro);
 }
 
 /** Reads `name` of `target`: own keys of data, plus a few methods of strings, lists and dicts. */
 export function getAttr(target: unknown, name: string): unknown {
   if (target === undefined || target === null) return undefined;
-  if (target instanceof SecretValue) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
   if (target instanceof SafeString) target = target.value;
   if (typeof target === "string") {
     if (name === "length") return target.length;
@@ -541,18 +530,8 @@ function equals(a: unknown, b: unknown): boolean {
 
 function binary(op: string, a: unknown, b: unknown): unknown {
   if (op === "~") {
-    if (a instanceof SecretValue || b instanceof SecretValue) {
-      const parts: SecretPart[] = [];
-      for (const side of [a, b]) {
-        if (side instanceof SecretValue) parts.push(...side.parts);
-        else if (holdsSecret(side) || (side !== null && typeof side === "object" && !(side instanceof SafeString))) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
-        else parts.push({ text: stringify(side) });
-      }
-      return new SecretValue(parts);
-    }
     return stringify(a) + stringify(b);
   }
-  if (holdsSecret(a) || holdsSecret(b)) throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
   if (a instanceof SafeString) a = a.value;
   if (b instanceof SafeString) b = b.value;
   switch (op) {
@@ -597,7 +576,6 @@ function binary(op: string, a: unknown, b: unknown): unknown {
 }
 
 function test(name: string, value: unknown, args: unknown[]): boolean {
-  if (value instanceof SecretValue && name !== "defined" && name !== "undefined") throw new RenderFailure(SECRET_MISUSE, "SECRET_MISUSE");
   switch (name) {
     case "defined": return value !== undefined;
     case "undefined": return value === undefined;

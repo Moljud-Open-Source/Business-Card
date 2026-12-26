@@ -1,8 +1,7 @@
 // The cache of outbound calls: `fetch` in templates and the agent's APIs.
 //
-// The key is the method, the address, a hash of the body and the name and
-// version of each secret the request used; never a secret's value. Replacing a
-// secret bumps its version, so the old answers stop matching (and are deleted).
+// The key is a hash of the method, the address, the headers and the body, so a
+// request made with another key or token never gets the answer of the old one.
 // When an address fails and an expired copy exists, the copy is served
 // (stale-if-error). Rendered pages are not cached, only these calls.
 import type { Ctx } from "./context.ts";
@@ -40,9 +39,8 @@ export async function ttlFor(ctx: Ctx, url: string): Promise<number> {
   return rule ? rule.ttl : (await ctx.settings.get("cache")).defaultTtl;
 }
 
-export async function cacheKey(method: string, url: string, body: string, secrets: { name: string; version: number }[]): Promise<{ key: string; tag: string }> {
-  const tag = secrets.length === 0 ? "" : `|${secrets.map((secret) => `${secret.name}@${secret.version}`).sort().join("|")}|`;
-  return { key: await sha256(`${method.toUpperCase()} ${url}\n${await sha256(body)}\n${tag}`), tag };
+export async function cacheKey(method: string, url: string, headers: Headers, body: string): Promise<string> {
+  return sha256(JSON.stringify([method.toUpperCase(), url, [...headers], body]));
 }
 
 export async function readCache(ctx: Ctx, key: string): Promise<Cached | null> {
@@ -52,12 +50,12 @@ export async function readCache(ctx: Ctx, key: string): Promise<Cached | null> {
   return row ? { status: row.status, contentType: row.content_type, body: row.body, expiresAt: row.expires_at, storedAt: row.stored_at } : null;
 }
 
-export async function writeCache(ctx: Ctx, key: string, url: string, tag: string, entry: { status: number; contentType: string; body: string }, ttlSeconds: number): Promise<void> {
+export async function writeCache(ctx: Ctx, key: string, url: string, entry: { status: number; contentType: string; body: string }, ttlSeconds: number): Promise<void> {
   if (ttlSeconds <= 0 || entry.body.length > MAX_BODY) return;
   const now = Date.now();
   await ctx.stores.cache.query(
-    "INSERT INTO entries (key, url, secrets, status, content_type, body, stored_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET status = excluded.status, content_type = excluded.content_type, body = excluded.body, stored_at = excluded.stored_at, expires_at = excluded.expires_at",
-    key, url.slice(0, 2000), tag, entry.status, entry.contentType.slice(0, 200), entry.body, now, now + ttlSeconds * 1000,
+    "INSERT INTO entries (key, url, status, content_type, body, stored_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET status = excluded.status, content_type = excluded.content_type, body = excluded.body, stored_at = excluded.stored_at, expires_at = excluded.expires_at",
+    key, url.slice(0, 2000), entry.status, entry.contentType.slice(0, 200), entry.body, now, now + ttlSeconds * 1000,
   );
 }
 

@@ -4,6 +4,7 @@ import type { Databases } from "../../deps/databases.ts";
 import type { Http } from "../../deps/http.ts";
 import type { Secrets } from "../../deps/secrets.ts";
 import type { Stores } from "./db.ts";
+import type { EnvStore } from "./env.ts";
 import type { Customization } from "./extend.ts";
 import type { Manifest } from "./manifest.ts";
 import type { SettingsStore } from "./settings.ts";
@@ -14,6 +15,8 @@ export interface Ctx {
   databases: Databases;
   stores: Stores;
   settings: SettingsStore;
+  /** The variables of /admin/env. */
+  env: EnvStore;
   manifest: Manifest;
   custom: Customization;
   /** The template version installed (core/VERSION). */

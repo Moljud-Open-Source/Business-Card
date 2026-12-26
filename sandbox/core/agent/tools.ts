@@ -1,6 +1,6 @@
 // The agent's tools: read the files of sandbox/agent/ and call the APIs
 // registered in the backoffice. Nothing else: no site files, no settings, no
-// secrets.
+// environment variables.
 import type { Ctx } from "../context.ts";
 import { listFiles, readFile } from "../manifest.ts";
 import { callApi, listApis, type AgentApi } from "./apis.ts";

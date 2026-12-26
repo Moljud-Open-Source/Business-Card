@@ -51,7 +51,7 @@ const posix = (path: string) => path.split(sep).join("/");
 
 // 1. The manifest
 const files: Record<string, string> = {};
-const secretNames = new Set<string>();
+const envNames = new Set<string>();
 let total = 0;
 for (const folder of ["site", "agent"]) {
   for (const path of walk(join(SANDBOX, folder))) {
@@ -70,13 +70,13 @@ for (const folder of ["site", "agent"]) {
     }
     total += bytes.length;
     files[name] = text.replace(/\r\n/g, "\n");
-    if (folder === "site") for (const match of text.matchAll(/\bsecret\(\s*["']([A-Z][A-Z0-9_]*)["']\s*\)/g)) secretNames.add(match[1]!);
+    if (folder === "site") for (const match of text.matchAll(/(?<![\w.$])env(?:\.([A-Z][A-Z0-9_]*)\b|\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\])/g)) envNames.add((match[1] ?? match[2])!);
   }
 }
 // The template's CHANGELOG, for read("CHANGELOG.md", "template") (the /changelog page's fallback).
 if (existsSync(join(ROOT, "CHANGELOG.md"))) files["template/CHANGELOG.md"] = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").replace(/\r\n/g, "\n");
 if (total > MAX_TOTAL) problems.push(`site/ and agent/ add up to more than 20 MB. Move big files to sandbox/public/assets/.`);
-const manifest = `${JSON.stringify({ version: 1, files, secrets: [...secretNames].sort() }, null, 1)}\n`;
+const manifest = `${JSON.stringify({ version: 1, files, env: [...envNames].sort() }, null, 1)}\n`;
 
 // 2. The languages
 const languages = readdirSync(I18N).filter((name) => name.endsWith(".json")).sort();

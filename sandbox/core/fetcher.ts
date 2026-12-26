@@ -1,14 +1,11 @@
 // `fetch(url, method?, headers?, body?, query?)` for templates.
 //
 // It returns `{ status, ok, json, text }`, through the cache configured in the
-// backoffice. Opaque secrets (`secret("NAME")`) are opened only here, only in
-// headers, query and body, and only for a host on that secret's list. A secret
-// that is not configured does not stop the page: the call is not made and the
-// answer is `{ ok: false, error: "SECRET_NOT_CONFIGURED", secret: "NAME" }`.
+// backoffice. Keys and addresses come from the variables of /admin/env:
+// headers={"Authorization": "Bearer " ~ env.API_KEY}.
 import { cacheKey, readCache, ttlFor, writeCache } from "./cache.ts";
 import type { Ctx } from "./context.ts";
-import { type Resolved, hostAllowed, redact, resolveSecrets } from "./template-secrets.ts";
-import { RenderFailure, SafeString, SecretValue, TemplateFunction, holdsSecret, stringify } from "./template/index.ts";
+import { RenderFailure, SafeString, TemplateFunction, stringify } from "./template/index.ts";
 
 /** Below the 50 outbound calls a request may make on Cloudflare: room for the rest of the request. */
 export const MAX_FETCHES = 40;
@@ -19,14 +16,10 @@ const MAX_TEXT = 2 * 1024 * 1024;
 export interface RenderState {
   ctx: Ctx;
   fetches: number;
-  /** Secrets read in this request (null: not configured). */
-  secrets: Map<string, Resolved | null>;
-  /** Values opened in this request, to keep them out of the output, errors and logs. */
-  opened: Set<string>;
 }
 
 export function newRenderState(ctx: Ctx): RenderState {
-  return { ctx, fetches: 0, secrets: new Map(), opened: new Set() };
+  return { ctx, fetches: 0 };
 }
 
 export interface FetchResult {
@@ -35,39 +28,16 @@ export interface FetchResult {
   json: unknown;
   text: string;
   error?: string;
-  secret?: string;
   stale?: boolean;
   cached?: boolean;
 }
 
-function secretNames(value: unknown, out = new Set<string>(), depth = 0): Set<string> {
-  if (value instanceof SecretValue) for (const name of value.names()) out.add(name);
-  else if (depth < 20 && value !== null && typeof value === "object" && !(value instanceof SafeString)) {
-    for (const item of Array.isArray(value) ? value : Object.values(value)) secretNames(item, out, depth + 1);
-  }
-  return out;
-}
-
-/** Turns opaque values into text, now that every secret in them is resolved and allowed. */
-function open(value: unknown, state: RenderState, depth = 0): unknown {
-  if (value instanceof SecretValue) {
-    return value.parts.map((part) => {
-      if ("text" in part) return part.text;
-      const resolved = state.secrets.get(part.secret)!;
-      state.opened.add(resolved.value);
-      return resolved.value;
-    }).join("");
-  }
+/** The value without the engine's markers of safe markup, ready for JSON. */
+function plain(value: unknown, depth = 0): unknown {
   if (value instanceof SafeString) return value.value;
-  if (depth < 20 && Array.isArray(value)) return value.map((item) => open(item, state, depth + 1));
-  if (depth < 20 && value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, open(item, state, depth + 1)]));
+  if (depth < 20 && Array.isArray(value)) return value.map((item) => plain(item, depth + 1));
+  if (depth < 20 && value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plain(item, depth + 1)]));
   return value;
-}
-
-async function resolveInto(state: RenderState, names: string[]): Promise<void> {
-  const missing = names.filter((name) => !state.secrets.has(name));
-  if (missing.length === 0) return;
-  for (const [name, resolved] of await resolveSecrets(state.ctx, missing)) state.secrets.set(name, resolved);
 }
 
 function argument(args: unknown[], kwargs: Record<string, unknown>, index: number, name: string): unknown {
@@ -90,13 +60,14 @@ export async function templateFetch(state: RenderState, args: unknown[], kwargs:
   const { ctx } = state;
   if (++state.fetches > MAX_FETCHES) throw new RenderFailure(`A page may call fetch() at most ${MAX_FETCHES} times.`, "FETCH_LIMIT");
 
-  const rawUrl = argument(args, kwargs, 0, "url");
-  if (holdsSecret(rawUrl)) throw new RenderFailure("secret() cannot go in the address of fetch(): put it in headers, query or body.", "SECRET_MISUSE");
+  const address = stringify(argument(args, kwargs, 0, "url"));
   let url: URL;
   try {
-    url = new URL(stringify(rawUrl));
+    url = new URL(address);
   } catch {
-    throw new RenderFailure(`fetch(): ${JSON.stringify(stringify(rawUrl))} is not an address.`, "FETCH_BAD_URL");
+    // Not an error of the page: an address that starts with a variable is not valid until the variable is configured.
+    console.warn(`fetch(): ${JSON.stringify(address.split("?")[0])} is not an address, so the call was not made. Does it use a variable that is not in /admin/env?`);
+    return { status: 0, ok: false, json: null, text: "", error: "FETCH_BAD_URL" };
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new RenderFailure("fetch() only calls http:// and https:// addresses.", "FETCH_BAD_URL");
   const method = stringify(argument(args, kwargs, 1, "method") ?? "GET").toUpperCase() || "GET";
@@ -107,45 +78,34 @@ export async function templateFetch(state: RenderState, args: unknown[], kwargs:
   if (headersArg === null || typeof headersArg !== "object" || Array.isArray(headersArg)) throw new RenderFailure("fetch(): headers must be a dict.", "FETCH_BAD_ARGS");
   if (queryArg === null || typeof queryArg !== "object" || Array.isArray(queryArg)) throw new RenderFailure("fetch(): query must be a dict.", "FETCH_BAD_ARGS");
 
-  // Secrets: every one must be configured and allow this host.
-  const names = [...secretNames([headersArg, bodyArg, queryArg])];
-  await resolveInto(state, names);
-  for (const name of names) {
-    const resolved = state.secrets.get(name);
-    if (!resolved) {
-      console.warn(`fetch(${url.origin}): the secret ${name} is not configured in /admin/secrets, so the call was not made.`);
-      return { status: 0, ok: false, json: null, text: "", error: "SECRET_NOT_CONFIGURED", secret: name };
-    }
-    if (!hostAllowed(url.hostname, resolved.hosts)) {
-      console.warn(`fetch(${url.origin}): the secret ${name} may not be sent to ${url.hostname} (not in its hosts), so the call was not made.`);
-      return { status: 0, ok: false, json: null, text: "", error: "SECRET_HOST_NOT_ALLOWED", secret: name };
-    }
-  }
-
-  for (const [key, value] of Object.entries(open(queryArg, state) as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(queryArg)) {
     if (value !== undefined && value !== null) url.searchParams.set(key, stringify(value));
   }
   const headers = new Headers();
-  for (const [key, value] of Object.entries(open(headersArg, state) as Record<string, unknown>)) {
-    if (value !== undefined && value !== null) headers.set(key, stringify(value));
+  for (const [key, value] of Object.entries(headersArg)) {
+    if (value === undefined || value === null) continue;
+    try {
+      headers.set(key, stringify(value));
+    } catch {
+      // Without the value, which may be a key: this message goes to the logs.
+      throw new RenderFailure(`fetch(): the header ${JSON.stringify(key)} has characters that cannot be sent.`, "FETCH_BAD_ARGS");
+    }
   }
   let body: string | undefined;
   if (bodyArg !== undefined && bodyArg !== null && method !== "GET" && method !== "HEAD") {
-    const opened = open(bodyArg, state);
-    if (typeof opened === "string") body = opened;
+    const sent = plain(bodyArg);
+    if (typeof sent === "string") body = sent;
     else {
-      body = JSON.stringify(opened);
+      body = JSON.stringify(sent);
       if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     }
   }
 
-  const used = names.map((name) => state.secrets.get(name)!);
-  const { key, tag } = await cacheKey(method, url.href, body ?? "", used);
+  const key = await cacheKey(method, url.href, headers, body ?? "");
   const ttl = await ttlFor(ctx, url.href);
   const cached = ttl > 0 ? await readCache(ctx, key) : null;
   if (cached && cached.expiresAt > Date.now()) return result(cached.status, cached.body, cached.contentType, { cached: true });
 
-  const values = [...state.opened];
   let response: Response;
   try {
     const controller = new AbortController();
@@ -157,17 +117,16 @@ export async function templateFetch(state: RenderState, args: unknown[], kwargs:
     }
   } catch (error) {
     if (cached) return result(cached.status, cached.body, cached.contentType, { cached: true, stale: true });
-    console.warn(`fetch(${url.origin}${url.pathname}) failed: ${redact(error instanceof Error ? error.message : String(error), values)}`);
+    console.warn(`fetch(${url.origin}${url.pathname}) failed: ${error instanceof Error ? error.message : String(error)}`);
     return { status: 0, ok: false, json: null, text: "", error: "FETCH_FAILED" };
   }
   if (response.status >= 500 && cached) return result(cached.status, cached.body, cached.contentType, { cached: true, stale: true });
-  // An API may echo a header back: the values of secrets never reach the page.
-  const text = redact((await response.text().catch(() => "")).slice(0, MAX_TEXT), values);
+  const text = (await response.text().catch(() => "")).slice(0, MAX_TEXT);
   const contentType = response.headers.get("Content-Type") ?? "";
-  if (response.status < 500) await writeCache(ctx, key, url.href, tag, { status: response.status, contentType, body: text }, ttl);
+  if (response.status < 500) await writeCache(ctx, key, url.href, { status: response.status, contentType, body: text }, ttl);
   return result(response.status, text, contentType);
 }
 
 export function fetchFunction(): TemplateFunction {
-  return new TemplateFunction("fetch", (args, kwargs, call) => templateFetch(call.state as RenderState, args, kwargs), true);
+  return new TemplateFunction("fetch", (args, kwargs, call) => templateFetch(call.state as RenderState, args, kwargs));
 }

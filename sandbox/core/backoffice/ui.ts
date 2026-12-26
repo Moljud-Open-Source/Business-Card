@@ -24,7 +24,7 @@ const MENU: { href: string; key: string; need: "read" | "write" | "admin" }[] = 
   { href: "/admin/analytics", key: "nav.analytics", need: "read" },
   { href: "/admin/agent", key: "nav.agent", need: "read" },
   { href: "/admin/cache", key: "nav.cache", need: "read" },
-  { href: "/admin/secrets", key: "nav.secrets", need: "read" },
+  { href: "/admin/env", key: "nav.env", need: "read" },
   { href: "/admin/settings", key: "nav.settings", need: "admin" },
   { href: "/admin/about", key: "nav.about", need: "read" },
 ];
