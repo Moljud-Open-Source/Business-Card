@@ -6,7 +6,7 @@
 
 **Sites institucionais com painel, estatísticas e um agente de IA, prontos para publicar.**<br>
 Um template da Moljud, feito com [Redoma](https://github.com/Moljud-Open-Source/Redoma), para Cloudflare Workers e Linux.
-  
+   
 </div>
 
 ## O que vem pronto
