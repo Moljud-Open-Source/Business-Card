@@ -8,7 +8,7 @@
 Um template da Moljud, feito com [Redoma](https://github.com/Moljud-Open-Source/Redoma), para Cloudflare Workers e Linux.
     
 </div>
-
+ 
 ## O que vem pronto
 
 | Peça | Onde | O que faz |
