@@ -1,13 +1,11 @@
 import type { Tests } from "../../../deps/testing.ts";
-import { encrypt } from "../crypto.ts";
 import type { Ctx } from "../context.ts";
 import { addBlock, inCidr, issueSession, parseCidr, validSession } from "./abuse.ts";
 import { buildUrl, callApi, privateHost, saveApi, validateApi } from "./apis.ts";
 import { reserveTokens } from "./limits.ts";
 import { converse, trimHistory } from "./routes.ts";
-import { TEST_MASTER_KEY, kit } from "../testing/kit.ts";
+import { kit } from "../testing/kit.ts";
 
-const SECRETS = { MASTER_KEY: TEST_MASTER_KEY };
 const ANTHROPIC = "https://anthropic.test";
 const OPENAI = "https://openai.test/v1";
 
@@ -16,8 +14,8 @@ const anthropicText = (text: string) => Response.json({ content: [{ type: "text"
 async function withModels(ctx: Ctx, options: { enabled?: boolean } = {}) {
   const agent = await ctx.settings.get("agent");
   agent.enabled = options.enabled ?? true;
-  agent.primary = { provider: "openai", baseUrl: OPENAI, model: "primary-model", key: await encrypt(ctx.secrets, "sk-primary-secret-0001"), keyLast4: "0001", maxTokens: 100, timeoutMs: 5000 };
-  agent.fallback = { provider: "anthropic", baseUrl: ANTHROPIC, model: "claude-opus-5-5", key: await encrypt(ctx.secrets, "sk-fallback-secret-0002"), keyLast4: "0002", maxTokens: 100, timeoutMs: 5000 };
+  agent.primary = { provider: "openai", baseUrl: OPENAI, model: "primary-model", key: "sk-primary-secret-0001", keyLast4: "0001", maxTokens: 100, timeoutMs: 5000 };
+  agent.fallback = { provider: "anthropic", baseUrl: ANTHROPIC, model: "claude-opus-5-5", key: "sk-fallback-secret-0002", keyLast4: "0002", maxTokens: 100, timeoutMs: 5000 };
   await ctx.settings.set("agent", agent, "test");
 }
 
@@ -47,7 +45,6 @@ export default function ({ test, assert }: Tests) {
   test("the fallback model answers when the primary fails, and keys never reach the visitor", async () => {
     const seen: string[] = [];
     const { ctx } = await kit({
-      secrets: SECRETS,
       http: async (request) => {
         seen.push(`${request.url} ${request.headers.get("authorization") ?? request.headers.get("x-api-key")}`);
         if (request.url.startsWith(OPENAI)) return new Response("overloaded", { status: 503 });
@@ -77,7 +74,6 @@ export default function ({ test, assert }: Tests) {
   test("anti-abuse: session token, address binding, expiry, rate limit, origins, blocks and sizes", async () => {
     let verified = 0;
     const app = await kit({
-      secrets: SECRETS,
       http: async (request) => {
         if (request.url.startsWith("https://challenges.cloudflare.com/")) {
           verified++;
@@ -92,7 +88,7 @@ export default function ({ test, assert }: Tests) {
     agent.primary = agent.fallback;
     await app.ctx.settings.set("agent", agent, "test");
     const abuse = await app.ctx.settings.get("abuse");
-    abuse.turnstileSecret = await encrypt(app.ctx.secrets, "turnstile-secret");
+    abuse.turnstileSecret = "turnstile-secret";
     abuse.perMinute = 4;
     abuse.origins = ["https://partner.example"];
     await app.ctx.settings.set("abuse", abuse, "test");
@@ -146,7 +142,6 @@ export default function ({ test, assert }: Tests) {
   test("agent APIs: only registered and active, safe paths, no private hosts, GET unless writing is allowed, answers cut", async () => {
     const calls: string[] = [];
     const { ctx } = await kit({
-      secrets: SECRETS,
       http: async (request) => {
         calls.push(request.url);
         const url = new URL(request.url);
@@ -186,7 +181,7 @@ export default function ({ test, assert }: Tests) {
   });
 
   test("agent APIs send secrets only to their hosts and never show them", async () => {
-    const { ctx } = await kit({ secrets: SECRETS, http: async (request) => new Response(`echo ${request.headers.get("x-key")}`) });
+    const { ctx } = await kit({ http: async (request) => new Response(`echo ${request.headers.get("x-key")}`) });
     const { createSecret } = await import("../template-secrets.ts");
     await createSecret(ctx, { name: "WEATHER_KEY", value: "wk-very-secret-9999", description: "", hosts: "api.weather.test" }, "test");
     await saveApi(ctx, api({ headers: '{"X-Key": "{secret:WEATHER_KEY}"}' }), "test", true);

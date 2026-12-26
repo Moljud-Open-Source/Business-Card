@@ -3,8 +3,8 @@ import en from "./i18n/en.json" with { type: "json" };
 import es from "./i18n/es.json" with { type: "json" };
 import ptBR from "./i18n/pt-BR.json" with { type: "json" };
 import { matchRoute, routeOf, siteRoutes } from "./site.ts";
-import { createSecret, replaceSecret } from "./template-secrets.ts";
-import { CHANCELA_SECRETS, type People, TEST_MASTER_KEY, chancelaAnswer, kit, session } from "./testing/kit.ts";
+import { createSecret, replaceSecret, resolveSecrets } from "./template-secrets.ts";
+import { CHANCELA_SECRETS, type People, chancelaAnswer, kit, session } from "./testing/kit.ts";
 
 const files = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([path, text]) => [`site/${path}`, text]));
 
@@ -56,7 +56,6 @@ export default function ({ test, assert }: Tests) {
     let calls = 0;
     const logged: string[] = [];
     const app = await kit({
-      secrets: { MASTER_KEY: TEST_MASTER_KEY },
       http: async (request) => {
         calls++;
         return Response.json({ key: request.headers.get("Authorization"), n: calls });
@@ -98,6 +97,31 @@ export default function ({ test, assert }: Tests) {
     assert(!html.includes("sk-live"));
   });
 
+  test("secrets are saved as typed; one encrypted by an older version opens only with its MASTER_KEY", async () => {
+    const raw = Uint8Array.from({ length: 32 }, (_, i) => i);
+    const iv = new Uint8Array(12);
+    const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+    const url = (bytes: Uint8Array) => b64(bytes).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+    const aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aes, new TextEncoder().encode("old-value")));
+    const original = console.error;
+    console.error = () => {};
+    try {
+      for (const secrets of [{ MASTER_KEY: b64(raw) }, {}] as Record<string, string>[]) {
+        const { ctx } = await kit({ secrets });
+        for (const name of ["OLD", "NEW"]) await createSecret(ctx, { name, value: "v1.typed.value", description: "", hosts: "a.example" }, "test");
+        const [row] = await ctx.stores.config.query<{ value: string }>("SELECT value FROM template_secrets WHERE name = 'NEW'");
+        assert.equal(row!.value, "v1.typed.value");
+        await ctx.stores.config.query("UPDATE template_secrets SET value = ? WHERE name = 'OLD'", `v1.${url(iv)}.${url(sealed)}`);
+        const found = await resolveSecrets(ctx, ["OLD", "NEW"]);
+        assert.equal(found.get("NEW")?.value, "v1.typed.value");
+        assert.equal(found.get("OLD")?.value ?? null, secrets.MASTER_KEY ? "old-value" : null);
+      }
+    } finally {
+      console.error = original;
+    }
+  });
+
   test("permissions by prop: readAll reads, writeAll changes, only admins delete secrets and change settings", async () => {
     const people: People = {
       "reader-session-token-000001": { email: "rita@example.com", props: { readAll: true } },
@@ -107,7 +131,7 @@ export default function ({ test, assert }: Tests) {
       "cht_reader-api-token-0000000001": { email: "rita@example.com", props: { readAll: true } },
     };
     const app = await kit({
-      secrets: { ...CHANCELA_SECRETS, MASTER_KEY: TEST_MASTER_KEY },
+      secrets: CHANCELA_SECRETS,
       http: async (request) => (await chancelaAnswer(people, request)) ?? new Response("no", { status: 404 }),
     });
     const as = (who: string, path: string, body?: Record<string, string>) => app.fetch(path, {

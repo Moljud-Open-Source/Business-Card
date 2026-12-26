@@ -74,9 +74,6 @@ export interface KitOptions {
   custom?: Customization;
 }
 
-/** 32 made-up bytes in base64, for tests only. */
-export const TEST_MASTER_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
-
 export async function kit(options: KitOptions = {}): Promise<Kit> {
   await loadSqlite();
   const databases = memoryDatabases();

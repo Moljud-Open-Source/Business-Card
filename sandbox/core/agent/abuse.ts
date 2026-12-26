@@ -2,12 +2,12 @@
 // session token it buys, which origins may call it, and the address blocks.
 //
 // Flow: the widget solves Turnstile → POST /api/agent/session checks it with
-// Cloudflare once → answers a token signed with HMAC (key derived from
-// MASTER_KEY) that holds the visitor's address and an expiry. Each question
+// Cloudflare once → answers a token signed with HMAC (random key
+// kept in the database) that holds the visitor's address and an expiry. Each question
 // carries that token; it is checked without calling anyone. A token taken to
 // another address is worthless.
 import type { Ctx } from "../context.ts";
-import { decrypt, sign, verify } from "../crypto.ts";
+import { readStored, sign, verify } from "../crypto.ts";
 import { ownOrigin } from "../http.ts";
 import type { AbuseSettings } from "../settings.ts";
 
@@ -18,7 +18,7 @@ export const TEST_SECRET = "1x0000000000000000000000000000000AA";
 
 /** The secret to check Turnstile answers with: the backoffice's, or the test one on a local server. */
 export async function turnstileSecret(ctx: Ctx, abuse: AbuseSettings, local: boolean): Promise<string | null> {
-  if (abuse.turnstileSecret) return decrypt(ctx.secrets, abuse.turnstileSecret);
+  if (abuse.turnstileSecret) return readStored(ctx.secrets, abuse.turnstileSecret);
   return local ? TEST_SECRET : null;
 }
 
@@ -45,7 +45,7 @@ export async function checkTurnstile(ctx: Ctx, secret: string, answer: string, i
 /** A session token for `ip`, valid for `minutes`: "<expiry>.<signature>". */
 export async function issueSession(ctx: Ctx, ip: string, minutes: number, now = Date.now()): Promise<{ token: string; expiresAt: number }> {
   const expiresAt = now + minutes * 60_000;
-  const signature = await sign(ctx.secrets, `${expiresAt}|${ip}`);
+  const signature = await sign(ctx.stores.config, `${expiresAt}|${ip}`);
   return { token: `${expiresAt}.${signature}`, expiresAt };
 }
 
@@ -55,11 +55,7 @@ export async function validSession(ctx: Ctx, token: string, ip: string, now = Da
   if (!match) return false;
   const expiresAt = Number(match[1]);
   if (expiresAt <= now) return false;
-  try {
-    return await verify(ctx.secrets, `${expiresAt}|${ip}`, match[2]!);
-  } catch {
-    return false;
-  }
+  return verify(ctx.stores.config, `${expiresAt}|${ip}`, match[2]!);
 }
 
 /**

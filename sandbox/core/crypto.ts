@@ -1,21 +1,12 @@
-// Encryption of what the backoffice stores and must never show again: the API
-// keys of the models, the Turnstile secret and the template's secrets.
+// What the backoffice stores and must never show again (the API keys of the
+// models, the Turnstile secret, the template's secrets) is saved as typed in the
+// `config` database: no Worker secret is needed. Whoever can read that database
+// can read the values.
 //
-// AES-GCM (WebCrypto) with the key in the Worker secret MASTER_KEY: 32 random
-// bytes in base64 (`openssl rand -base64 32`). Each value gets its own random
-// 12-byte IV. Stored as "v1.<iv>.<ciphertext>", both base64url.
-//
-// The HMAC key of the agent's session tokens is derived from the same secret,
-// so one secret is enough and rotating it also ends every session.
+// The HMAC key of the agent's session tokens is random, created on first use and
+// kept in the same database.
+import type { Database } from "../../deps/databases.ts";
 import type { Secrets } from "../../deps/secrets.ts";
-
-export const MASTER_KEY = "MASTER_KEY";
-
-export class MasterKeyMissing extends Error {
-  constructor() {
-    super("MASTER_KEY_MISSING");
-  }
-}
 
 function b64url(bytes: Uint8Array): string {
   let text = "";
@@ -31,64 +22,47 @@ function fromB64(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** The 32 bytes of MASTER_KEY, or null when it is missing or not 32 bytes of base64. Never throws. */
-export function masterKeyBytes(secrets: Secrets): Uint8Array<ArrayBuffer> | null {
-  try {
-    const bytes = fromB64(secrets.get(MASTER_KEY).trim());
-    return bytes.length === 32 ? bytes : null;
-  } catch {
-    return null;
+/** How versions up to 0.2.0 stored a value: AES-GCM with the Worker secret MASTER_KEY, "v1.<12-byte iv>.<ciphertext>". */
+const LEGACY = /^v1\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22,})$/;
+
+/**
+ * The value behind what is stored: the text itself, or, for one saved by a
+ * version up to 0.2.0, what MASTER_KEY opens. Throws when that key is gone.
+ */
+export async function readStored(secrets: Secrets, stored: string): Promise<string> {
+  const legacy = LEGACY.exec(stored);
+  if (!legacy) return stored;
+  const aes = await crypto.subtle.importKey("raw", fromB64(secrets.get("MASTER_KEY").trim()), "AES-GCM", false, ["decrypt"]);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(legacy[1]!) }, aes, fromB64(legacy[2]!)));
+}
+
+const SESSION_KEY = "session_key";
+// Only finished keys are kept: on Workers, a request may not wait for another's pending work.
+const sessionKeys = new WeakMap<Database, CryptoKey>();
+
+async function sessionKey(config: Database): Promise<CryptoKey> {
+  const kept = sessionKeys.get(config);
+  if (kept) return kept;
+  const read = () => config.query<{ value: string }>("SELECT value FROM settings WHERE key = ?", SESSION_KEY);
+  let [row] = await read();
+  if (!row) {
+    // Two copies of the app may get here together: the first insert wins and both read it.
+    await config.query("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING", SESSION_KEY, randomToken(), Date.now());
+    [row] = await read();
   }
+  const key = await crypto.subtle.importKey("raw", fromB64(row!.value), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  sessionKeys.set(config, key);
+  return key;
 }
 
-export function hasMasterKey(secrets: Secrets): boolean {
-  return masterKeyBytes(secrets) !== null;
+export async function sign(config: Database, text: string): Promise<string> {
+  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", await sessionKey(config), new TextEncoder().encode(text))));
 }
 
-const keys = new WeakMap<object, Promise<{ aes: CryptoKey; hmac: CryptoKey }>>();
-
-function cryptoKeys(secrets: Secrets): Promise<{ aes: CryptoKey; hmac: CryptoKey }> {
-  let found = keys.get(secrets);
-  if (!found) {
-    const raw = masterKeyBytes(secrets);
-    if (!raw) throw new MasterKeyMissing();
-    found = (async () => {
-      const aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
-      const base = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
-      const hmac = await crypto.subtle.deriveKey(
-        { name: "HKDF", hash: "SHA-256", salt: new TextEncoder().encode("business-card"), info: new TextEncoder().encode("agent-session") },
-        base, { name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign", "verify"],
-      );
-      return { aes, hmac };
-    })();
-    keys.set(secrets, found);
-  }
-  return found;
-}
-
-export async function encrypt(secrets: Secrets, plain: string): Promise<string> {
-  const { aes } = await cryptoKeys(secrets);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aes, new TextEncoder().encode(plain)));
-  return `v1.${b64url(iv)}.${b64url(sealed)}`;
-}
-
-export async function decrypt(secrets: Secrets, stored: string): Promise<string> {
-  const [version, iv, sealed] = stored.split(".");
-  if (version !== "v1" || !iv || !sealed) throw new Error("not an encrypted value");
-  const { aes } = await cryptoKeys(secrets);
-  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(iv) }, aes, fromB64(sealed)));
-}
-
-export async function sign(secrets: Secrets, text: string): Promise<string> {
-  const { hmac } = await cryptoKeys(secrets);
-  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", hmac, new TextEncoder().encode(text))));
-}
-
-export async function verify(secrets: Secrets, text: string, signature: string): Promise<boolean> {
-  const { hmac } = await cryptoKeys(secrets);
+export async function verify(config: Database, text: string, signature: string): Promise<boolean> {
+  const key = await sessionKey(config);
   try {
-    return await crypto.subtle.verify("HMAC", hmac, fromB64(signature), new TextEncoder().encode(text));
+    return await crypto.subtle.verify("HMAC", key, fromB64(signature), new TextEncoder().encode(text));
   } catch {
     return false;
   }

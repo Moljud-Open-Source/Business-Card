@@ -9,7 +9,7 @@
 // Every refusal is recorded in the analytics with its reason.
 import type { Route } from "../app.ts";
 import { type Ctx, requestReason } from "../context.ts";
-import { decrypt } from "../crypto.ts";
+import { readStored } from "../crypto.ts";
 import { client, fail, isLocal, json } from "../http.ts";
 import { matchLanguage, translate } from "../i18n.ts";
 import { readFile } from "../manifest.ts";
@@ -106,9 +106,9 @@ async function models(ctx: Ctx, agent: AgentSettings): Promise<Model[]> {
     let key = "";
     if (settings.key) {
       try {
-        key = await decrypt(ctx.secrets, settings.key);
+        key = await readStored(ctx.secrets, settings.key);
       } catch {
-        console.error(`agent: the ${label} model's key could not be decrypted (was MASTER_KEY changed?)`);
+        console.error(`agent: the ${label} model's key was saved encrypted by an older version and does not open without its MASTER_KEY; type it again in /admin/agent`);
         continue;
       }
     }

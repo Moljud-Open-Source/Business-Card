@@ -4,11 +4,10 @@ Um assistente de IA para os visitantes, num chat flutuante em todas as páginas.
 
 ## Ligar
 
-1. Configure a `MASTER_KEY` (veja [Começar](/docs/comecar)): as chaves dos modelos são guardadas cifradas com ela.
-2. Em `/admin/agent`, cadastre o **modelo principal**: o tipo (Anthropic ou compatível com OpenAI), o endereço da API, o nome do modelo e a chave. A chave nunca é mostrada de novo, só os 4 últimos caracteres.
-3. Opcional: um **modelo reserva**. Se o principal falhar (fora do ar, erro 5xx, 429, tempo esgotado ou recusa), o reserva responde.
-4. Marque **Agente ligado no site**.
-5. Em `/admin/agent/abuse`, cadastre as chaves do Cloudflare Turnstile. Sem elas, só funciona em `localhost` (com as chaves de teste da Cloudflare).
+1. Em `/admin/agent`, cadastre o **modelo principal**: o tipo (Anthropic ou compatível com OpenAI), o endereço da API, o nome do modelo e a chave. A chave nunca é mostrada de novo, só os 4 últimos caracteres.
+2. Opcional: um **modelo reserva**. Se o principal falhar (fora do ar, erro 5xx, 429, tempo esgotado ou recusa), o reserva responde.
+3. Marque **Agente ligado no site**.
+4. Em `/admin/agent/abuse`, cadastre as chaves do Cloudflare Turnstile. Sem elas, só funciona em `localhost` (com as chaves de teste da Cloudflare).
 
 O chat aparece por `site/_partials/agent-widget.html`, incluído no layout. Apague o include para tirar o chat. Em outro site, use `<script src="https://seu-site/_core/widget.js" defer></script>` e libere a origem em **Proteção**.
 

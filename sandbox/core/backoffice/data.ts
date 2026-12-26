@@ -3,7 +3,6 @@ import type { User } from "../auth.ts";
 import { apiSecrets, listApis } from "../agent/apis.ts";
 import { cacheRules, cacheSize, clearCache, validPattern } from "../cache.ts";
 import type { Ctx } from "../context.ts";
-import { MASTER_KEY, MasterKeyMissing, hasMasterKey } from "../crypto.ts";
 import { readForm } from "../http.ts";
 import { rawDays } from "../analytics.ts";
 import { SECRET_NAME, auditLog, createSecret, deleteSecret, hostAllowed, listSecrets, redact, replaceSecret, resolveSecrets } from "../template-secrets.ts";
@@ -98,8 +97,7 @@ export async function secretsPage(ctx: Ctx, view: View): Promise<Response> {
   const audit = user.can.admin
     ? section(t("secrets.audit"), table([t("secrets.when"), t("secrets.name"), t("secrets.action"), t("secrets.who")], (await auditLog(ctx, 100)).map((row) => [h(formatDateTime(lang, timeZone, row.ts)), `<span class="mono">${h(row.name)}</span>`, h(t(`secrets.actions.${row.action}`)), h(row.actor)]), t("ui.empty")))
     : "";
-  const warning = hasMasterKey(ctx.secrets) ? "" : `<p class="flash error" role="alert">${h(t("about.masterKeyMissing"))}</p>`;
-  return page(view, t("nav.secrets"), `${warning}<p class="muted">${h(t("secrets.intro"))}</p>${missingBlock}${section(t("secrets.list"), table([t("secrets.name"), t("secrets.value"), t("secrets.hosts"), t("secrets.version"), ""], rows, t("ui.empty")))}${create}${audit}`);
+  return page(view, t("nav.secrets"), `<p class="muted">${h(t("secrets.intro"))}</p>${missingBlock}${section(t("secrets.list"), table([t("secrets.name"), t("secrets.value"), t("secrets.hosts"), t("secrets.version"), ""], rows, t("ui.empty")))}${create}${audit}`);
 }
 
 function secretFields(view: View, current: { name: string; description: string; hosts: string[]; last4: string } | null): string {
@@ -120,24 +118,15 @@ export async function secretFormPage(ctx: Ctx, view: View, name: string): Promis
   return page(view, secret.name, `<p><a href="/admin/secrets">← ${h(t("nav.secrets"))}</a></p>${section(t("secrets.replace"), `<p class="muted">${h(t("secrets.replaceHint"))}</p>${form(`/admin/secrets/${secret.name}`, secretFields(view, secret))}`)}${section(t("secrets.test"), `<p class="muted">${h(t("secrets.testHint", { hosts: secret.hosts.join(", ") }))}</p>${form(`/admin/secrets/${secret.name}/test`, `${field(t("secrets.testUrl"), input("url", `https://${secret.hosts[0]!.replace(/^\*\./, "")}/`, { type: "url", required: true }))}<div class="row">${field(t("secrets.testHeader"), input("header", "Authorization"))}${field(t("secrets.testPrefix"), input("prefix", "Bearer "))}</div>${button(t("secrets.testRun"), "ghost")}`)}`)}`);
 }
 
-async function guardMasterKey<T>(work: () => Promise<T>): Promise<T | "MASTER_KEY_MISSING"> {
-  try {
-    return await work();
-  } catch (error) {
-    if (error instanceof MasterKeyMissing) return "MASTER_KEY_MISSING";
-    throw error;
-  }
-}
-
 export async function createSecretAction(ctx: Ctx, request: Request, user: User): Promise<Response> {
   const data = await readForm(request);
-  const problem = await guardMasterKey(() => createSecret(ctx, { name: data.get("name").trim(), value: data.get("value"), description: data.get("description").trim(), hosts: data.get("hosts") }, user.email));
+  const problem = await createSecret(ctx, { name: data.get("name").trim(), value: data.get("value"), description: data.get("description").trim(), hosts: data.get("hosts") }, user.email);
   return done("/admin/secrets", problem ? { error: problem } : { ok: "saved" });
 }
 
 export async function replaceSecretAction(ctx: Ctx, request: Request, user: User, name: string): Promise<Response> {
   const data = await readForm(request);
-  const problem = await guardMasterKey(() => replaceSecret(ctx, name, { value: data.get("value"), description: data.get("description").trim(), hosts: data.get("hosts") }, user.email));
+  const problem = await replaceSecret(ctx, name, { value: data.get("value"), description: data.get("description").trim(), hosts: data.get("hosts") }, user.email);
   return done(problem ? `/admin/secrets/${name}` : "/admin/secrets", problem ? { error: problem } : { ok: "saved" });
 }
 
@@ -153,7 +142,6 @@ export async function deleteSecretAction(ctx: Ctx, user: User, name: string): Pr
 export async function testSecretAction(ctx: Ctx, view: View, request: Request, name: string): Promise<Response> {
   const { t } = view;
   if (!SECRET_NAME.test(name)) return done("/admin/secrets", { error: "SECRET_NOT_FOUND" });
-  if (!hasMasterKey(ctx.secrets)) return done("/admin/secrets", { error: "MASTER_KEY_MISSING" });
   const secret = (await listSecrets(ctx)).find((item) => item.name === name);
   if (!secret) return done("/admin/secrets", { error: "SECRET_NOT_FOUND" });
   const data = await readForm(request);
@@ -213,8 +201,5 @@ export async function saveSettings(ctx: Ctx, request: Request, user: User): Prom
 
 export function aboutPage(ctx: Ctx, view: View): Response {
   const { t } = view;
-  const masterKey = hasMasterKey(ctx.secrets)
-    ? `<p class="flash ok">${h(t("about.masterKeyOk"))}</p>`
-    : `<p class="flash error">${h(t("about.masterKeyMissing"))}</p><ol><li>${h(t("about.step1"))}</li><li>${h(t("about.step2", { name: MASTER_KEY }))}</li><li>${h(t("about.step3"))}</li></ol><pre>openssl rand -base64 32</pre>`;
-  return page(view, t("nav.about"), `${section(t("about.version"), `<p>${h(t("about.versionText", { version: ctx.version }))}</p><p class="muted">${h(t("about.updateHint"))}</p>`)}${section(t("about.masterKey"), masterKey)}${section(t("about.permissions"), `<ul><li>${h(t("about.permRead"))}</li><li>${h(t("about.permWrite"))}</li><li>${h(t("about.permAdmin"))}</li></ul>`)}`);
+  return page(view, t("nav.about"), `${section(t("about.version"), `<p>${h(t("about.versionText", { version: ctx.version }))}</p><p class="muted">${h(t("about.updateHint"))}</p>`)}${section(t("about.permissions"), `<ul><li>${h(t("about.permRead"))}</li><li>${h(t("about.permWrite"))}</li><li>${h(t("about.permAdmin"))}</li></ul>`)}`);
 }

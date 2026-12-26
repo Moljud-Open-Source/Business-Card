@@ -23,7 +23,7 @@ export interface ModelSettings {
   provider: Provider;
   baseUrl: string;
   model: string;
-  /** Encrypted with MASTER_KEY ("" when not set). Never shown again. */
+  /** As typed ("" when not set). Never shown again. */
   key: string;
   keyLast4: string;
   maxTokens: number;
@@ -54,7 +54,7 @@ export interface AgentSettings {
 export interface AbuseSettings {
   enabled: boolean;
   turnstileSiteKey: string;
-  /** Encrypted with MASTER_KEY. */
+  /** As typed. Never shown again. */
   turnstileSecret: string;
   turnstileSecretLast4: string;
   sessionMinutes: number;

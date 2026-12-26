@@ -64,7 +64,6 @@ export function setupGuide(ctx: Ctx, request: Request, refusal: Refusal | null):
   <li><code>CHANCELA_URL</code>: ${escape(t("setup.chancelaUrl"))}</li>
   <li><code>CHANCELA_API_KEY</code>: ${escape(t("setup.chancelaKey"))}</li>
   <li><code>PUBLIC_ORIGIN</code>: ${escape(t("setup.publicOrigin"))}</li>
-  <li><code>MASTER_KEY</code>: ${escape(t("setup.masterKey"))}</li>
   </ul></li>
 <li>${escape(t("setup.step3", { read: PROPS.read, write: PROPS.write }))}</li>
 </ol>

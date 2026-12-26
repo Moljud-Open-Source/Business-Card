@@ -19,7 +19,7 @@ const MAX_TEXT = 2 * 1024 * 1024;
 export interface RenderState {
   ctx: Ctx;
   fetches: number;
-  /** Secrets decrypted in this request (null: not configured). */
+  /** Secrets read in this request (null: not configured). */
   secrets: Map<string, Resolved | null>;
   /** Values opened in this request, to keep them out of the output, errors and logs. */
   opened: Set<string>;

@@ -49,7 +49,6 @@ O passo a passo completo, inclusive a configuração da Chancela e dos segredos,
 |---|---|
 | `CHANCELA_URL` | Endereço da Chancela, que faz o login do painel. |
 | `CHANCELA_API_KEY` | Chave da Chancela para conferir quem entra. |
-| `MASTER_KEY` | Cifra as chaves dos modelos e os segredos do template. Guarde uma cópia: sem ela, o que foi cifrado não volta. |
 | `PUBLIC_ORIGIN` | Opcional: o endereço público do site, quando ele fica atrás de outro domínio. |
 
 Na sua máquina: `npm run secret set NOME` (o valor é digitado num campo escondido). Se você publica pelo Git conectado no Cloudflare, cadastre também no painel do Cloudflare: Workers & Pages → o Worker → Settings → Variables and Secrets → Add, tipo "Secret".

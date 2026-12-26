@@ -4,6 +4,14 @@ Every version of Business-Card, newest first. Versions follow semver: a major
 version lists here what a site must adjust, and an update does what it
 can automatically. Each version is published as a tag `vX.Y.Z`.
 
+## [Unreleased]
+
+`MASTER_KEY` is no longer needed.
+
+- Model keys, the Turnstile secret and the template's secrets are saved as typed in the site's database, without encryption of their own. Whoever can read the database can read them; the backoffice still shows only the last 4 characters.
+- The key that signs the agent's sessions is random, created on first use and kept in the database. Open chats solve Turnstile once more after the update.
+- **What a site must do:** nothing right away: values saved encrypted still open while `MASTER_KEY` is set. To remove it, first type again every model key, the Turnstile secret and every template secret.
+
 ## [0.2.0] - 2026-12-22
 
 Updates are now scripts in `sync/`, and `npm run update` is gone.

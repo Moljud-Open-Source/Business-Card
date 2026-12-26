@@ -24,7 +24,7 @@ Quem só tem `readAll` vê todas as páginas, sem poder mudar nada.
 - **Cache**: veja [Cache](/docs/cache).
 - **Segredos**: veja [Segredos](/docs/segredos).
 - **Configurações** (administradores): fuso horário e retenção.
-- **Sobre**: a versão instalada e se a `MASTER_KEY` está configurada.
+- **Sobre**: a versão instalada e o que cada permissão permite.
 
 ## Por API
 

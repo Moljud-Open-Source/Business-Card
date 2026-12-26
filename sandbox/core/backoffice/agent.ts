@@ -4,7 +4,7 @@ import { apiCallStats, usageToday } from "../agent/limits.ts";
 import { addBlock, listBlocks, parseCidr, removeBlock, validOrigin } from "../agent/abuse.ts";
 import { type AgentApi, apiSecrets, callApi, deleteApi, getApi, listApis, saveApi, validateApi } from "../agent/apis.ts";
 import type { Ctx } from "../context.ts";
-import { MasterKeyMissing, encrypt, hasMasterKey, last4 } from "../crypto.ts";
+import { last4 } from "../crypto.ts";
 import { isLocal, readForm } from "../http.ts";
 import { LANGUAGES, translate } from "../i18n.ts";
 import type { ModelSettings, PublicMessage } from "../settings.ts";
@@ -16,10 +16,6 @@ const MESSAGE_KINDS: PublicMessage[] = ["disabled", "limit", "challenge"];
 function int(text: string, fallback: number, min: number, max: number): number {
   const value = Number(text);
   return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
-}
-
-function masterKeyWarning(ctx: Ctx, view: View): string {
-  return hasMasterKey(ctx.secrets) ? "" : `<p class="flash error" role="alert">${h(view.t("about.masterKeyMissing"))}</p>`;
 }
 
 function modelForm(view: View, which: "primary" | "fallback", model: ModelSettings | null, canWrite: boolean): string {
@@ -63,8 +59,7 @@ ${messages}
 ${canWrite ? button(t("ui.save")) : ""}`);
   const usageRows = usage.top.map((row) => [`<span class="mono">${h(row.ip)}</span>`, `<span class="num">${h(formatNumber(lang, row.tokens))}</span>`]);
   const changed = await ctx.settings.changed("agent");
-  const body = `${masterKeyWarning(ctx, view)}
-<div class="grid">
+  const body = `<div class="grid">
 <div class="card kpi"><div class="label">${h(t("agent.tokensToday"))}</div><div class="value">${h(formatNumber(lang, usage.total))}</div><span class="delta">${h(agent.dailyTokens > 0 ? t("agent.ofLimit", { limit: formatNumber(lang, agent.dailyTokens) }) : t("agent.noLimit"))}</span></div>
 <div class="card kpi"><div class="label">${h(t("agent.status"))}</div><div class="value">${h(agent.enabled ? t("ui.on") : t("ui.off"))}</div></div>
 </div>
@@ -128,13 +123,8 @@ export async function saveModel(ctx: Ctx, request: Request, user: User): Promise
   };
   const key = data.get("key").trim();
   if (key) {
-    try {
-      next.key = await encrypt(ctx.secrets, key);
-      next.keyLast4 = last4(key);
-    } catch (error) {
-      if (error instanceof MasterKeyMissing) return done("/admin/agent", { error: "MASTER_KEY_MISSING" });
-      throw error;
-    }
+    next.key = key;
+    next.keyLast4 = last4(key);
   }
   agent[which] = next;
   await ctx.settings.set("agent", agent, user.email);
@@ -184,7 +174,7 @@ ${field(t("abuse.cidr"), input("cidr", "", { required: true, placeholder: "203.0
 ${field(t("abuse.reason"), input("reason", ""))}
 ${field(t("abuse.hoursBlank"), input("hours", "", { type: "number", min: 1 }))}
 </div>${button(t("abuse.block"))}`) : "";
-  return page(view, t("nav.abuse"), `${masterKeyWarning(ctx, view)}${section(t("abuse.settings"), settings)}${section(t("abuse.blocks"), table([t("abuse.cidr"), t("abuse.reason"), t("abuse.expires"), t("abuse.by"), ""], rows, t("ui.empty")) + addForm)}`);
+  return page(view, t("nav.abuse"), `${section(t("abuse.settings"), settings)}${section(t("abuse.blocks"), table([t("abuse.cidr"), t("abuse.reason"), t("abuse.expires"), t("abuse.by"), ""], rows, t("ui.empty")) + addForm)}`);
 }
 
 export async function saveAbuse(ctx: Ctx, request: Request, user: User): Promise<Response> {
@@ -209,13 +199,8 @@ export async function saveAbuse(ctx: Ctx, request: Request, user: User): Promise
   };
   const secret = data.get("turnstileSecret").trim();
   if (secret) {
-    try {
-      abuse.turnstileSecret = await encrypt(ctx.secrets, secret);
-      abuse.turnstileSecretLast4 = last4(secret);
-    } catch (error) {
-      if (error instanceof MasterKeyMissing) return done("/admin/agent/abuse", { error: "MASTER_KEY_MISSING" });
-      throw error;
-    }
+    abuse.turnstileSecret = secret;
+    abuse.turnstileSecretLast4 = last4(secret);
   }
   await ctx.settings.set("abuse", abuse, user.email);
   return done("/admin/agent/abuse", { ok: "saved" });

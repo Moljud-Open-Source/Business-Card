@@ -1,12 +1,12 @@
 // The template's secrets: API keys the templates (and the agent's APIs) send to
 // other services, configured in /admin/secrets so that they never sit in the
-// repository. Each value is encrypted with MASTER_KEY and never shown again;
-// each one may only be sent to its own list of hosts.
+// repository. Each value is saved as typed in the `config` database and never
+// shown again; each one may only be sent to its own list of hosts.
 //
-// These are not the Worker's secrets: `secret("CHANCELA_API_KEY")` or
-// `secret("MASTER_KEY")` in a template finds nothing.
+// These are not the Worker's secrets: `secret("CHANCELA_API_KEY")` in
+// a template finds nothing.
 import type { Ctx } from "./context.ts";
-import { decrypt, encrypt, last4 } from "./crypto.ts";
+import { last4, readStored } from "./crypto.ts";
 import { parseJson } from "./db.ts";
 
 export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -21,7 +21,7 @@ export interface SecretInfo {
   updatedAt: number;
 }
 
-/** A decrypted secret, kept only while one request is answered. */
+/** A secret with its value, kept only while one request is answered. */
 export interface Resolved {
   name: string;
   value: string;
@@ -66,10 +66,9 @@ export async function createSecret(ctx: Ctx, input: { name: string; value: strin
   const hosts = parseHosts(input.hosts);
   if (!hosts) return "SECRET_HOSTS_INVALID";
   const now = Date.now();
-  const sealed = await encrypt(ctx.secrets, input.value);
   const [inserted] = await ctx.stores.config.batch([
     ["INSERT INTO template_secrets (name, value, last4, description, hosts, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT (name) DO NOTHING RETURNING name",
-      input.name, sealed, last4(input.value), input.description.slice(0, 500), JSON.stringify(hosts), actor, now],
+      input.name, input.value, last4(input.value), input.description.slice(0, 500), JSON.stringify(hosts), actor, now],
     ["INSERT INTO secret_audit (ts, name, action, actor) SELECT ?, ?, 'created', ? WHERE changes() = 1", now, input.name, actor],
   ]);
   return inserted!.length === 0 ? "SECRET_EXISTS" : null;
@@ -82,12 +81,11 @@ export async function replaceSecret(ctx: Ctx, name: string, input: { value: stri
   if (input.value.length > 8000) return "SECRET_TOO_LONG";
   const now = Date.now();
   const valueChange = input.value !== "";
-  const sealed = valueChange ? await encrypt(ctx.secrets, input.value) : null;
   const [updated] = await ctx.stores.config.batch([
     [valueChange
       ? "UPDATE template_secrets SET value = ?, last4 = ?, description = ?, hosts = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE name = ? RETURNING name"
       : "UPDATE template_secrets SET description = ?, hosts = ?, updated_by = ?, updated_at = ? WHERE name = ? RETURNING name",
-      ...(valueChange ? [sealed!, last4(input.value)] : []), input.description.slice(0, 500), JSON.stringify(hosts), actor, now, name],
+      ...(valueChange ? [input.value, last4(input.value)] : []), input.description.slice(0, 500), JSON.stringify(hosts), actor, now, name],
     ["INSERT INTO secret_audit (ts, name, action, actor) SELECT ?, ?, ?, ? WHERE changes() = 1", now, name, valueChange ? "replaced" : "edited", actor],
   ]);
   if (updated!.length === 0) return "SECRET_NOT_FOUND";
@@ -115,7 +113,7 @@ export async function auditLog(ctx: Ctx, limit = 200): Promise<{ ts: number; nam
   return ctx.stores.config.query("SELECT ts, name, action, actor FROM secret_audit ORDER BY id DESC LIMIT ?", limit);
 }
 
-/** Decrypts the named secrets; a name that is not configured maps to null. */
+/** The values of the named secrets; a name that is not configured maps to null. */
 export async function resolveSecrets(ctx: Ctx, names: string[]): Promise<Map<string, Resolved | null>> {
   const found = new Map<string, Resolved | null>();
   const wanted = [...new Set(names)].filter((name) => SECRET_NAME.test(name));
@@ -125,9 +123,9 @@ export async function resolveSecrets(ctx: Ctx, names: string[]): Promise<Map<str
   for (const name of wanted) found.set(name, null);
   for (const row of rows) {
     try {
-      found.set(row.name, { name: row.name, value: await decrypt(ctx.secrets, row.value), hosts: parseJson<string[]>(row.hosts, []), version: row.version });
+      found.set(row.name, { name: row.name, value: await readStored(ctx.secrets, row.value), hosts: parseJson<string[]>(row.hosts, []), version: row.version });
     } catch (error) {
-      console.error(`template secret ${row.name} could not be decrypted (was MASTER_KEY changed?):`, error instanceof Error ? error.message : "error");
+      console.error(`template secret ${row.name} was saved encrypted by an older version and does not open without its MASTER_KEY; replace its value:`, error instanceof Error ? error.message : "error");
     }
   }
   return found;

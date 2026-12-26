@@ -29,16 +29,13 @@ Veja [Painel (backoffice)](/docs/backoffice) para o que cada permissão permite.
 
 ## 3. Configurar os segredos do Worker
 
-São quatro, configurados fora do código:
+São três, configurados fora do código:
 
 | Nome | Obrigatório | Para quê |
 |---|---|---|
 | `CHANCELA_URL` | sim | endereço do seu Chancela |
 | `CHANCELA_API_KEY` | sim | a chave `chk_…` do app |
-| `MASTER_KEY` | sim | 32 bytes aleatórios em base64; cifra as chaves dos modelos e os segredos do template |
 | `PUBLIC_ORIGIN` | não | o endereço público, quando um domínio só encaminha para o Worker |
-
-Para gerar a `MASTER_KEY`: `openssl rand -base64 32`.
 
 No seu computador, para cada um: `npm run secret set NOME` e digite o valor no campo oculto. Se você publica pelo Git (Cloudflare ligado ao GitHub), crie também no painel da Cloudflare: **Workers & Pages → o Worker → Settings → Variables and Secrets → Add**, tipo **Secret**.
 
