@@ -1,7 +1,7 @@
 <div align="center">
 
 <img src="sandbox/public/label/logo.svg" alt="Moljud" height="48">
-
+ 
 # Business-Card
 
 **Sites institucionais com painel, estatísticas e um agente de IA, prontos para publicar.**<br>
