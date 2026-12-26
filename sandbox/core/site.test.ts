@@ -162,6 +162,8 @@ export default function ({ test, assert }: Tests) {
     assert("today" in ((await api.json()) as object));
     const foreign = await app.fetch("/admin/cache/clear", { method: "POST", headers: { Cookie: session("boss-session-token-000001"), Origin: "https://evil.example" } });
     assert.equal(foreign.status, 403, "forms only from the site itself");
+    const form = await as("boss-session-token-000001", "/admin/agent");
+    assert.equal(form.headers.get("Referrer-Policy"), "same-origin", "with no-referrer, browsers send Origin: null and every form is refused");
   });
 
   test("i18n: the three languages have the same keys and the same placeholders", () => {

@@ -30,7 +30,8 @@ export function adminPage(html: string, status = 200, headers: Record<string, st
       ...SECURITY_HEADERS,
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
+      // Not "no-referrer": with it browsers send `Origin: null` in forms, and sameOrigin() refuses every save.
+      "Referrer-Policy": "same-origin",
       "X-Robots-Tag": "noindex",
       "X-Frame-Options": "DENY",
       "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",

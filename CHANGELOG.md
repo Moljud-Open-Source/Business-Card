@@ -10,6 +10,7 @@ can automatically. Each version is published as a tag `vX.Y.Z`.
 
 - Removed `/admin/agent/abuse` and all it configured: Turnstile, signed sessions (`POST /api/agent/session`), requests per minute and hour, message size limits, address blocks and allowed origins. The daily token limits, for everyone and per address, stay in `/admin/agent/limits`. The update deletes the saved protection settings, the Turnstile secret and the blocks.
 - The chat works only on the site itself: other sites can no longer embed it.
+- Fixed: every form of the backoffice was refused with `FORBIDDEN_ORIGIN` in browsers, because its pages asked for no referrer.
 - Everything about the agent is one item of the backoffice menu, with tabs: overview, models, limits, texts and APIs.
 - `/admin/agent/models`: the button **Test** of each model asks it a short question with the values typed, without saving, and shows the answer or why it failed. It needs `writeAll`, and its tokens do not count towards the agent's limits.
 - Model keys and the template's secrets are saved as typed in the site's database, without encryption of their own. Whoever can read the database can read them; the backoffice still shows only the last 4 characters.
