@@ -15,7 +15,7 @@ export interface Ctx {
   databases: Databases;
   stores: Stores;
   settings: SettingsStore;
-  /** The variables of /admin/env. */
+  /** The variables of sandbox/env.json, with the values of /admin/env. */
   env: EnvStore;
   manifest: Manifest;
   custom: Customization;

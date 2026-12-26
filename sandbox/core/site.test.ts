@@ -1,11 +1,12 @@
 import type { Tests } from "../../deps/testing.ts";
 import { CONFIG_MIGRATIONS } from "./db.ts";
+import { envNames, parseEnvSchema } from "./env-schema.ts";
 import { EnvStore } from "./env.ts";
 import en from "./i18n/en.json" with { type: "json" };
 import es from "./i18n/es.json" with { type: "json" };
 import ptBR from "./i18n/pt-BR.json" with { type: "json" };
 import { matchRoute, routeOf, siteRoutes } from "./site.ts";
-import { CHANCELA_SECRETS, type People, chancelaAnswer, kit, session } from "./testing/kit.ts";
+import { CHANCELA_SECRETS, type People, chancelaAnswer, kit, session, textVars } from "./testing/kit.ts";
 
 const files = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([path, text]) => [`site/${path}`, text]));
 
@@ -57,7 +58,7 @@ export default function ({ test, assert }: Tests) {
     const app = await kit({
       http: async (request) => Response.json({ url: request.url, key: request.headers.get("Authorization"), n: app.calls.length }),
       manifest: {
-        env: ["PHONE", "NOT_SET"],
+        env: textVars("PHONE", "COLOR", "API_URL", "API_KEY", "NOT_SET"),
         files: files({
           "_macros.html": "{% macro phone() %}<b>{{ env.PHONE }}</b>{% endmacro %}",
           "_partials/foot.html": "<i>{{ env.PHONE }}</i>",
@@ -74,20 +75,59 @@ export default function ({ test, assert }: Tests) {
     console.warn = warn;
 
     const values = { PHONE: "<11> 4000", COLOR: "#fff", API_URL: "https://api.example.com", API_KEY: "key-1" };
-    for (const [name, value] of Object.entries(values)) assert.equal(await app.ctx.env.create({ name, value, description: "" }, "test"), null);
+    for (const [name, value] of Object.entries(values)) assert.equal(await app.ctx.env.save(name, value, "test"), null);
     assert.equal(await text("/"), "&#60;11&#62; 4000<b>&#60;11&#62; 4000</b><i>&#60;11&#62; 4000</i>[]");
     assert.equal(await text("/main.css"), "body{color:#fff}");
     assert.equal(await text("/posts"), "1|Bearer key-1|https://api.example.com/posts");
     assert.equal(await text("/posts"), "1|Bearer key-1|https://api.example.com/posts", "from the cache");
-    await app.ctx.env.update("API_KEY", { value: "key-2", description: "" }, "test");
+    await app.ctx.env.save("API_KEY", "key-2", "test");
     assert.equal(await text("/posts"), "2|Bearer key-2|https://api.example.com/posts", "another key never gets the answer kept for the old one");
 
-    assert.equal(await app.ctx.env.create({ name: "PHONE", value: "x", description: "" }, "test"), "ENV_EXISTS");
-    assert.equal(await app.ctx.env.create({ name: "phone", value: "x", description: "" }, "test"), "ENV_NAME_INVALID");
-    assert.equal(await app.ctx.env.create({ name: "EMPTY", value: "", description: "" }, "test"), "ENV_VALUE_REQUIRED");
-    assert.equal(await app.ctx.env.update("NOPE", { value: "x", description: "" }, "test"), "ENV_NOT_FOUND");
     assert.equal(await app.ctx.env.remove("PHONE", "test"), null);
     assert.equal(await text("/"), "<b></b><i></i>[]");
+  });
+
+  test("env.json decides the variables: only declared names, only accepted values, defaults, and what is left over is not used", async () => {
+    const { schema, problems } = parseEnvSchema({
+      URL: { type: "url" },
+      MAX: { type: "number", default: "3" },
+      THEME: { description: "colors", options: ["light", "dark"], default: "light" },
+    });
+    assert.equal(problems, []);
+    const app = await kit({ manifest: { env: schema } });
+    const { env } = app.ctx;
+    assert.equal(await env.values(), { MAX: "3", THEME: "light" });
+    assert.equal(await env.save("NOPE", "x", "test"), "ENV_NOT_DECLARED");
+    assert.equal(await env.save("toString", "x", "test"), "ENV_NOT_DECLARED");
+    assert.equal(await env.save("URL", "", "test"), "ENV_VALUE_REQUIRED");
+    assert.equal(await env.save("URL", "x".repeat(8001), "test"), "ENV_VALUE_TOO_LONG");
+    for (const [name, value] of [["URL", "api.example.com"], ["URL", "javascript:alert(1)"], ["MAX", "3a"], ["THEME", "blue"]] as const) assert.equal(await env.save(name, value, "test"), "ENV_VALUE_INVALID", value);
+    assert.equal(await env.save("THEME", "dark", "test"), null);
+    assert.equal(await env.save("THEME", "light", "test"), null);
+    assert.equal(await env.save("THEME", "dark", "test"), null);
+    assert.equal(await env.save("MAX", "-1.5", "test"), null);
+    assert.equal(await env.values(), { MAX: "-1.5", THEME: "dark" });
+    assert.equal((await env.history(10)).map((row) => `${row.name} ${row.action}`), ["MAX created", "THEME edited", "THEME edited", "THEME created"]);
+
+    // The next version of the site drops MAX and the option that was saved.
+    const next = new EnvStore(app.ctx.stores.config, app.ctx.secrets, { THEME: { description: "", type: "text", options: ["light", "red"], default: "light" } });
+    assert.equal(await next.values(), { THEME: "light" });
+    assert.equal((await next.list()).map(({ state, saved }) => [state, saved]), [["invalid", "dark"]]);
+    assert.equal((await next.undeclared()).map((item) => item.name), ["MAX"]);
+    assert.equal(await next.remove("MAX", "test"), null);
+    assert.equal(await next.remove("MAX", "test"), "ENV_NOT_FOUND");
+  });
+
+  test("env.json: what is wrong is named, and the names a page uses are found", () => {
+    const wrong = parseEnvSchema({
+      api: {}, TEXT: "x", TYPO: { defualt: "x" }, TYPE: { type: "email" }, OPTIONS: { options: [] }, NUMBER: { type: "number", default: 3 }, CHOICE: { options: ["a"], default: "b" }, EMPTY: { default: "" }, GOOD: {},
+    });
+    assert.equal(wrong.problems.map((problem) => problem.split(":")[0]), ["api", "TEXT", "TYPO", "TYPE", "OPTIONS", "NUMBER", "CHOICE", "EMPTY"]);
+    assert.equal(wrong.schema, { GOOD: { description: "", type: "text" } });
+    assert.equal(parseEnvSchema([]).problems.length, 1);
+    const source = 'env.TEXT {# {{ env.COMMENT }} #}{% raw %}{{ env.RAW }}{% endraw %}{{ env.A }}{% if env["B"] %}{{ "env.QUOTED" ~ env.C }}{% endif %}{{ site.env.OTHER }}{% for env in list %}{{ env.name }}{% endfor %}';
+    assert.equal(envNames(source, "index.html"), ["A", "B", "C"]);
+    assert.equal(envNames("{{ broken", "index.html"), []);
   });
 
   test("the update turns the template's secrets into variables, also inside the agent's APIs", async () => {
@@ -110,7 +150,7 @@ export default function ({ test, assert }: Tests) {
     for (const sql of CONFIG_MIGRATIONS.slice(update)) await db.query(sql);
     const [api] = await db.query<{ headers: string; fixed: string }>("SELECT headers, fixed FROM agent_apis");
     assert.equal(api, { headers: '{"A":"Bearer {{ env.NEW }}","B":"{{ env.OLD }}{{ env.NOT_THERE }}"}', fixed: '{"k":"plain {id}"}' });
-    const store = (secrets: Record<string, string>) => new EnvStore(db, { get: (name) => secrets[name] ?? (() => { throw new Error("not set"); })() });
+    const store = (secrets: Record<string, string>) => new EnvStore(db, { get: (name) => secrets[name] ?? (() => { throw new Error("not set"); })() }, textVars("NEW", "OLD"));
     assert.equal(await store({ MASTER_KEY: b64(raw) }).values(), { NEW: "v1.typed.value", OLD: "old-value" });
     assert.equal((await store({}).history(10)).map((row) => `${row.name} ${row.action}`), ["NEW replaced"]);
     const error = console.error;
@@ -119,7 +159,7 @@ export default function ({ test, assert }: Tests) {
     console.error = error;
   });
 
-  test("permissions by prop: readAll reads, writeAll changes, only admins delete variables and change settings", async () => {
+  test("permissions by prop: readAll reads, writeAll changes, only admins delete values and change settings", async () => {
     const people: People = {
       "reader-session-token-000001": { email: "rita@example.com", props: { readAll: true } },
       "writer-session-token-000001": { email: "wil@example.com", props: { writeAll: true } },
@@ -130,6 +170,7 @@ export default function ({ test, assert }: Tests) {
     const app = await kit({
       secrets: CHANCELA_SECRETS,
       http: async (request) => (await chancelaAnswer(people, request)) ?? new Response("no", { status: 404 }),
+      manifest: { env: { K: { description: "the <key>", type: "text" }, THEME: { description: "", type: "text", options: ["light", "dark"] } } },
     });
     const as = (who: string, path: string, body?: Record<string, string>) => app.fetch(path, {
       method: body ? "POST" : "GET",
@@ -144,19 +185,28 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await as("reader-session-token-000001", "/admin/settings")).status, 403);
     assert.equal((await as("reader-session-token-000001", "/admin/cache/clear", { pattern: "" })).status, 403);
     assert.equal((await as("writer-session-token-000001", "/admin/cache/clear", { pattern: "" })).status, 303);
-    assert.equal((await as("reader-session-token-000001", "/admin/env", { name: "K", value: "v-1234", description: "" })).status, 403);
-    assert.equal((await as("writer-session-token-000001", "/admin/env", { name: "K", value: "v-1234", description: "" })).headers.get("Location"), "/admin/env?ok=saved");
+    assert.equal((await as("reader-session-token-000001", "/admin/env/K", { value: "v-1234" })).status, 403);
+    assert.equal((await as("writer-session-token-000001", "/admin/env/K", { value: "v-1234" })).headers.get("Location"), "/admin/env?ok=saved");
     assert((await (await as("writer-session-token-000001", "/admin/env")).text()).includes("v-1234"), "who may change a value sees it");
     assert(!(await (await as("reader-session-token-000001", "/admin/env")).text()).includes("v-1234"), "a reader does not");
     assert.equal((await as("reader-session-token-000001", "/admin/env/K")).status, 403);
     assert((await (await as("writer-session-token-000001", "/admin/env/K")).text()).includes('value="v-1234"'));
-    assert.equal((await as("writer-session-token-000001", "/admin/env/K", { value: "v-5678", description: "" })).headers.get("Location"), "/admin/env?ok=saved");
+    assert.equal((await as("writer-session-token-000001", "/admin/env/K", { value: "v-5678" })).headers.get("Location"), "/admin/env?ok=saved");
+    assert.equal((await as("writer-session-token-000001", "/admin/env", { name: "NEW", value: "x" })).status, 404, "the backoffice cannot create a variable");
+    assert.equal((await as("writer-session-token-000001", "/admin/env/NEW", { value: "x" })).headers.get("Location"), "/admin/env?error=ENV_NOT_DECLARED");
+    assert.equal((await as("writer-session-token-000001", "/admin/env/NEW")).status, 404);
+    assert.equal((await as("writer-session-token-000001", "/admin/env/THEME", { value: "blue" })).headers.get("Location"), "/admin/env/THEME?error=ENV_VALUE_INVALID");
+    assert((await (await as("writer-session-token-000001", "/admin/env/THEME")).text()).includes('<option value="dark">'));
     assert.equal(await app.ctx.env.values(), { K: "v-5678" });
     assert.equal((await as("writer-session-token-000001", "/admin/env/K/delete", {})).status, 403);
     assert.equal((await as("writer-session-token-000001", "/admin/settings")).status, 403);
     assert.equal((await as("boss-session-token-000001", "/admin/env/K/delete", {})).headers.get("Location"), "/admin/env?ok=deleted");
     assert.equal((await as("boss-session-token-000001", "/admin/settings", { timeZone: "Europe/Lisbon", retentionDays: "30" })).status, 303);
     assert.equal((await app.ctx.settings.get("general")).retentionDays, 30);
+    await app.ctx.stores.config.query("INSERT INTO env_vars (name, value, description, updated_by, updated_at) VALUES ('LEFT_OVER', 'v-9999', '', 'ana@example.com', 7)");
+    const leftOver = await (await as("boss-session-token-000001", "/admin/env")).text();
+    assert(leftOver.includes("LEFT_OVER") && !leftOver.includes("v-9999"), "a value outside env.json is listed, to be deleted");
+    assert.equal((await as("boss-session-token-000001", "/admin/env/LEFT_OVER/delete", {})).headers.get("Location"), "/admin/env?ok=deleted");
     const audit = await (await as("writer-session-token-000001", "/admin/env")).text();
     assert(!audit.includes("Histórico"), "the audit log is for administrators");
     assert((await (await as("boss-session-token-000001", "/admin/env")).text()).includes("Histórico"));

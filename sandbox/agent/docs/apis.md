@@ -6,7 +6,7 @@ APIs que o agente pode consultar para responder, como estoque, agenda ou a vers�
 
 - **Nome**: como o agente chama a API (`latest_version`). Minúsculas, números e `_`.
 - **Descrição**: o que ela responde e quando usar. O agente decide por este texto, então seja claro.
-- **Endereço**: a URL base. Pode usar variáveis: `{{ env.API_URL }}/v1`.
+- **Endereço**: a URL base. Pode usar variáveis declaradas em `sandbox/env.json`: `{{ env.API_URL }}/v1`.
 - **Caminhos permitidos**: os trechos que o agente pode acrescentar, com marcadores, ex.: `["/produtos/{id}"]`. Vazio: só o endereço.
 - **Parâmetros permitidos**: os de query que o agente pode preencher, ex.: `[{"name": "q", "description": "busca", "required": true}]`.
 - **Parâmetros fixos** e **cabeçalhos**: sempre enviados. Também aceitam `{{ env.NOME }}`. Veja [Variáveis de ambiente](/docs/variaveis).

@@ -6,13 +6,15 @@ can automatically. Each version is published as a tag `vX.Y.Z`.
 
 ## [Unreleased]
 
-`MASTER_KEY` is no longer needed, a model can be tested before saving, the agent's protection page is gone, and secrets became environment variables.
+`MASTER_KEY` is no longer needed, a model can be tested before saving, the agent's protection page is gone, and secrets became environment variables, declared in `sandbox/env.json`.
 
 - `/admin/secrets` is gone. In its place, `/admin/env` has environment variables: values that take the place of `env.NAME` in the templates (`{{ env.PHONE }}`, `fetch(env.API_URL ~ "/posts")`) and of `{{ env.NAME }}` in the address, headers and fixed parameters of the agent's APIs.
+- `sandbox/env.json` decides which variables exist, each with an optional `description`, `type` (`text`, `url`, `number`), `options` and `default`. `/admin/env` only fills in values the file accepts: it cannot create a variable. `npm run site:build` checks the file and refuses a page that uses a name it does not declare.
 - They are ordinary values: a template can print them, there is no list of allowed hosts and no test button. People with `writeAll` see the values; people with only `readAll` see the names.
-- The update keeps every secret as a variable with the same name, value and history, and rewrites `{secret:NAME}` as `{{ env.NAME }}` in the agent's APIs and `secret("NAME")` as `env.NAME` in `sandbox/site/`.
+- The update keeps every secret as a variable with the same name, value and history, and rewrites `{secret:NAME}` as `{{ env.NAME }}` in the agent's APIs and `secret("NAME")` as `env.NAME` in `sandbox/site/`. It creates `sandbox/env.json` with the names the pages use.
 - A `fetch` whose address is not valid no longer stops the page: it answers `ok: false`, `error: "FETCH_BAD_URL"`. The errors `SECRET_NOT_CONFIGURED` and `SECRET_HOST_NOT_ALLOWED` are gone: a variable that is missing is empty.
 - The cache of `fetch` and of the agent's APIs now tells apart calls with different headers.
+- **What a site must do:** declare in `sandbox/env.json` the variables only the agent's APIs use: until then those APIs are not called. `/admin/env` lists them under "Outside env.json", with their values kept.
 - **What a site must do:** saved secrets become visible to everyone with `writeAll`; replace or delete the ones they should not see before updating. Then check that no page prints a key: `{{ env.API_KEY }}` on a page is public.
 - Removed `/admin/agent/abuse` and all it configured: Turnstile, signed sessions (`POST /api/agent/session`), requests per minute and hour, message size limits, address blocks and allowed origins. The daily token limits, for everyone and per address, stay in `/admin/agent/limits`. The update deletes the saved protection settings, the Turnstile secret and the blocks.
 - The chat works only on the site itself: other sites can no longer embed it.

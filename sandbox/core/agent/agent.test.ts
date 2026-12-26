@@ -3,7 +3,7 @@ import type { Ctx } from "../context.ts";
 import { buildUrl, callApi, privateHost, saveApi, validateApi } from "./apis.ts";
 import { reserveTokens } from "./limits.ts";
 import { converse, trimHistory } from "./routes.ts";
-import { CHANCELA_SECRETS, type People, chancelaAnswer, kit, session } from "../testing/kit.ts";
+import { CHANCELA_SECRETS, type People, chancelaAnswer, kit, session, textVars } from "../testing/kit.ts";
 
 const ANTHROPIC = "https://anthropic.test";
 const OPENAI = "https://openai.test/v1";
@@ -187,6 +187,7 @@ export default function ({ test, assert }: Tests) {
   test("agent APIs: variables fill the address, headers and fixed parameters; keys never come back", async () => {
     const seen: string[] = [];
     const { ctx } = await kit({
+      manifest: { env: textVars("API_URL", "WEATHER_KEY", "CITY") },
       http: async (request) => {
         seen.push(`${request.url} ${request.headers.get("x-key")}`);
         return new Response(`echo ${request.headers.get("x-key")} ${request.url}`);
@@ -195,23 +196,23 @@ export default function ({ test, assert }: Tests) {
     const call = (name: string, path?: string) => callApi(ctx, { name, path }, new Map(), false);
     await saveApi(ctx, api({ baseUrl: "{{ env.API_URL }}/v1", headers: '{"X-Key": "{{env.WEATHER_KEY}}"}', fixed: '{"city": "{{ env.CITY }}"}', maxBytes: 1000, cacheTtl: 60 }), "test", true);
     assert.equal((await call("weather", "/cities/rio")).error, "the api is not configured (missing variable: API_URL, WEATHER_KEY, CITY)");
-    const set = (name: string, value: string) => ctx.env.create({ name, value, description: "" }, "test");
+    const set = (name: string, value: string) => ctx.env.save(name, value, "test");
     await set("API_URL", "https://api.weather.test");
     await set("WEATHER_KEY", "wk-very-secret-9999");
     await set("CITY", "rio");
     assert.equal((await call("weather", "/cities/rio")).body, "echo [hidden] https://api.weather.test/v1/cities/rio?city=rio", "ordinary values stay in the answer");
     assert.equal(seen, ["https://api.weather.test/v1/cities/rio?city=rio wk-very-secret-9999"]);
     assert.equal((await call("weather", "/cities/rio")).cached, true);
-    await ctx.env.update("WEATHER_KEY", { value: "wk-another-secret-1", description: "" }, "test");
+    await set("WEATHER_KEY", "wk-another-secret-1");
     assert.equal((await call("weather", "/cities/rio")).cached, undefined, "a new key does not get the old key's answer");
 
     // What a variable holds is checked in the call: private addresses and values that are no address are refused.
-    await ctx.env.update("API_URL", { value: "http://169.254.169.254", description: "" }, "test");
+    await set("API_URL", "http://169.254.169.254");
     assert.equal((await call("weather", "/cities/rio")).error, "the address of this api is private");
-    await ctx.env.update("API_URL", { value: "api.weather.test", description: "" }, "test");
+    await set("API_URL", "api.weather.test");
     assert.equal((await call("weather", "/cities/rio")).error, "the api is not configured (its address is not valid)");
-    await ctx.env.update("WEATHER_KEY", { value: "chave-🔑", description: "" }, "test");
-    await ctx.env.update("API_URL", { value: "https://api.weather.test", description: "" }, "test");
+    await set("WEATHER_KEY", "chave-🔑");
+    await set("API_URL", "https://api.weather.test");
     assert.equal((await call("weather", "/cities/rio")).error, "the api is not configured (the header X-Key has characters that cannot be sent)");
     const address = (baseUrl: string) => {
       try {

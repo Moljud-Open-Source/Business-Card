@@ -32,7 +32,7 @@ export function createApp(deps: Deps, custom: Customization, manifest: Manifest 
     databases: deps.databases,
     stores,
     settings: new SettingsStore(stores.config),
-    env: new EnvStore(stores.config, deps.secrets),
+    env: new EnvStore(stores.config, deps.secrets, manifest.env),
     manifest,
     custom,
     version: VERSION,

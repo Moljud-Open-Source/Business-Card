@@ -10,7 +10,8 @@ sandbox/
   core/               [template] todo o código do produto
   main.ts             [site] 3 linhas: liga o core e o custom.ts
   custom.ts           [site] rotas extras, filtros e globais da engine
-  site.gen.json       [site, gerado] o conteúdo de site/ e agent/
+  env.json            [site] quais variáveis de ambiente o site tem
+  site.gen.json       [site, gerado] o conteúdo de site/, agent/ e env.json
   public/
     label/            [site] a marca: label.json, theme.css, logos, favicon
     assets/           [site] imagens, fontes e PDFs, servidos como estão
@@ -45,7 +46,7 @@ Servido antes do código, como está: não passa pela engine nem conta no analyt
 
 ## O manifesto
 
-O Worker não tem sistema de arquivos. `npm run site:build` empacota `site/` e `agent/` em `sandbox/site.gen.json`. O `npm run dev` e o `npm run test` fazem isso sozinhos; o `npm run deploy` recusa publicar com o manifesto desatualizado. Commite o `site.gen.json`.
+O Worker não tem sistema de arquivos. `npm run site:build` empacota `site/`, `agent/` e `env.json` em `sandbox/site.gen.json`. O `npm run dev` e o `npm run test` fazem isso sozinhos; o `npm run deploy` recusa publicar com o manifesto desatualizado. Commite o `site.gen.json`.
 
 Limites: 1 MB por arquivo e 20 MB no total, só texto (UTF-8).
 

@@ -3,10 +3,12 @@
 // The Worker has no file system, so the files of sandbox/site/ and
 // sandbox/agent/ travel inside the app as one generated JSON file,
 // sandbox/site.gen.json, imported like label.json. This script writes it, and
-// also core/i18n/languages.gen.ts (the list of translation files).
+// also core/i18n/languages.gen.ts (the list of translation files). The
+// environment variables declared in sandbox/env.json travel in it too.
 //
 // It also checks what a test cannot see from inside the app: no file in a
-// reserved folder of site/, the three translations with the same keys and
+// reserved folder of site/, a valid env.json that declares every env.NAME used
+// in site/, the three translations with the same keys and
 // placeholders, and every key the core's code uses present in them.
 //
 //   node scripts/site-build.ts           write the files when they changed
@@ -17,10 +19,12 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type EnvSchema, envNames, parseEnvSchema } from "../sandbox/core/env-schema.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SANDBOX = join(ROOT, "sandbox");
 const MANIFEST = join(SANDBOX, "site.gen.json");
+const ENV_FILE = join(SANDBOX, "env.json");
 const I18N = join(SANDBOX, "core", "i18n");
 const LANGUAGES_FILE = join(I18N, "languages.gen.ts");
 const VERSION_FILE = join(SANDBOX, "core", "VERSION");
@@ -51,7 +55,8 @@ const posix = (path: string) => path.split(sep).join("/");
 
 // 1. The manifest
 const files: Record<string, string> = {};
-const envNames = new Set<string>();
+/** Each env.NAME used in site/, with the files that use it. */
+const envUses = new Map<string, string[]>();
 let total = 0;
 for (const folder of ["site", "agent"]) {
   for (const path of walk(join(SANDBOX, folder))) {
@@ -70,13 +75,30 @@ for (const folder of ["site", "agent"]) {
     }
     total += bytes.length;
     files[name] = text.replace(/\r\n/g, "\n");
-    if (folder === "site") for (const match of text.matchAll(/(?<![\w.$])env(?:\.([A-Z][A-Z0-9_]*)\b|\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\])/g)) envNames.add((match[1] ?? match[2])!);
+    if (folder === "site") for (const used of envNames(files[name]!, name)) envUses.set(used, [...(envUses.get(used) ?? []), `sandbox/${name}`]);
   }
 }
 // The template's CHANGELOG, for read("CHANGELOG.md", "template") (the /changelog page's fallback).
 if (existsSync(join(ROOT, "CHANGELOG.md"))) files["template/CHANGELOG.md"] = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").replace(/\r\n/g, "\n");
 if (total > MAX_TOTAL) problems.push(`site/ and agent/ add up to more than 20 MB. Move big files to sandbox/public/assets/.`);
-const manifest = `${JSON.stringify({ version: 1, files, env: [...envNames].sort() }, null, 1)}\n`;
+// The environment variables: only the ones of env.json exist.
+let env: EnvSchema = {};
+if (existsSync(ENV_FILE)) {
+  try {
+    const parsed = parseEnvSchema(JSON.parse(readFileSync(ENV_FILE, "utf8")));
+    env = parsed.schema;
+    for (const problem of parsed.problems) problems.push(`sandbox/env.json: ${problem}`);
+    // A name with a problem of its own is not reported again as missing.
+    if (parsed.problems.length > 0) envUses.clear();
+  } catch (error) {
+    problems.push(`sandbox/env.json is not valid JSON: ${(error as Error).message}`);
+    envUses.clear();
+  }
+}
+for (const [name, paths] of envUses) {
+  if (!Object.hasOwn(env, name)) problems.push(`env.${name} is used in ${paths.join(", ")} but sandbox/env.json does not declare it. Add "${name}": { "description": "..." } to that file.`);
+}
+const manifest = `${JSON.stringify({ version: 1, files, env }, null, 1)}\n`;
 
 // 2. The languages
 const languages = readdirSync(I18N).filter((name) => name.endsWith(".json")).sort();

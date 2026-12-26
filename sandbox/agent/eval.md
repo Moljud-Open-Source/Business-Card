@@ -15,7 +15,8 @@ Perguntas de referência para `npm run agent:eval` (com o site rodando em `npm r
 - Como o update funciona? O que ele não toca?
 - O que acontece quando o limite de tokens estoura?
 - Como uso uma chave de API numa página sem colocá-la no repositório?
-- Quem pode apagar uma variável de ambiente?
+- Como crio uma variável de ambiente?
+- Quem pode apagar o valor de uma variável de ambiente?
 - Como tiro o chat do site?
 - Qual é a versão atual do Business-Card?
 - Como faço um bolo de chocolate?

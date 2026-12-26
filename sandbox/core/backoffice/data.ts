@@ -5,9 +5,9 @@ import { cacheRules, cacheSize, clearCache, validPattern } from "../cache.ts";
 import type { Ctx } from "../context.ts";
 import { readForm } from "../http.ts";
 import { rawDays } from "../analytics.ts";
-import { ENV_NAME, type EnvVar } from "../env.ts";
+import type { EnvVar, UndeclaredValue } from "../env.ts";
 import { validTimeZone } from "../settings.ts";
-import { type View, button, done, field, form, formatBytes, formatDateTime, formatNumber, h, input, page, section, table, textarea } from "./ui.ts";
+import { type View, button, done, field, form, formatBytes, formatDateTime, formatNumber, h, input, page, section, select, table } from "./ui.ts";
 
 function int(text: string, fallback: number, min: number, max: number): number {
   const value = Number(text);
@@ -69,70 +69,74 @@ export async function clearCacheAction(ctx: Ctx, request: Request): Promise<Resp
 
 // ---------------------------------------------------------------- environment variables
 
-/** Variables used (by env.NAME in site/ or by an API) that are not configured. */
-async function missingEnv(ctx: Ctx, configured: Set<string>): Promise<{ name: string; usedBy: string[] }[]> {
-  const used = new Map<string, string[]>();
-  for (const name of ctx.manifest.env) used.set(name, ["site/"]);
-  for (const api of await listApis(ctx)) for (const name of apiEnv(api)) used.set(name, [...(used.get(name) ?? []), `api:${api.name}`]);
-  return [...used].filter(([name]) => !configured.has(name)).map(([name, usedBy]) => ({ name, usedBy })).sort((a, b) => a.name.localeCompare(b.name));
+/** Names outside env.json that still show up: with a saved value, or used by an API of the agent. */
+async function undeclaredEnv(ctx: Ctx): Promise<(Partial<UndeclaredValue> & { name: string; usedBy: string[] })[]> {
+  const found = new Map<string, Partial<UndeclaredValue> & { name: string; usedBy: string[] }>();
+  for (const value of await ctx.env.undeclared()) found.set(value.name, { ...value, usedBy: [] });
+  for (const api of await listApis(ctx)) {
+    for (const name of apiEnv(api)) {
+      if (ctx.env.declared(name)) continue;
+      const item = found.get(name) ?? { name, usedBy: [] };
+      item.usedBy.push(api.name);
+      found.set(name, item);
+    }
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function envPage(ctx: Ctx, view: View): Promise<Response> {
   const { t, lang, user } = view;
   const { timeZone } = await ctx.settings.get("general");
-  const variables = await ctx.env.list();
-  const missing = await missingEnv(ctx, new Set(variables.map((variable) => variable.name)));
+  const [variables, undeclared] = await Promise.all([ctx.env.list(), undeclaredEnv(ctx)]);
   const canWrite = user.can.write;
+  const named = (item: { name: string; description?: string }) => `<span class="mono">${h(item.name)}</span>${item.description ? `<br><span class="muted">${h(item.description)}</span>` : ""}`;
   // A value may be a key: only who may change it sees it.
-  const shown = (value: string | null) => {
-    if (value === null) return `<span class="tag mid">${h(t("env.unreadable"))}</span>`;
-    return `<span class="mono">${canWrite ? h(value.length > 80 ? `${value.slice(0, 80)}…` : value) : "••••••••"}</span>`;
-  };
+  const shown = ({ value, state }: EnvVar) => [
+    value === null ? "" : `<span class="mono">${canWrite ? h(value.length > 80 ? `${value.slice(0, 80)}…` : value) : "••••••••"}</span>`,
+    state === "saved" ? "" : `<span class="tag${state === "default" ? "" : " mid"}">${h(t(`env.states.${state}`))}</span>`,
+  ].filter(Boolean).join(" ");
+  const changed = (item: { updatedAt?: number; updatedBy?: string }) => (item.updatedAt ? `<span class="muted">${h(formatDateTime(lang, timeZone, item.updatedAt))} · ${h(item.updatedBy)}</span>` : "");
+  const remove = (item: { name: string; updatedAt?: number }) =>
+    user.can.admin && item.updatedAt ? form(`/admin/env/${item.name}/delete`, button(t("ui.delete"), "danger"), { confirm: t("env.confirmDelete", { name: item.name }) }) : "";
   const rows = variables.map((variable) => [
-    `<span class="mono">${h(variable.name)}</span>${variable.description ? `<br><span class="muted">${h(variable.description)}</span>` : ""}`,
-    shown(variable.value),
-    `<span class="muted">${h(formatDateTime(lang, timeZone, variable.updatedAt))} · ${h(variable.updatedBy)}</span>`,
-    `<div class="actions">${canWrite ? `<a class="btn ghost sm" href="/admin/env/${h(variable.name)}">${h(t("ui.edit"))}</a>` : ""}${user.can.admin ? form(`/admin/env/${variable.name}/delete`, button(t("ui.delete"), "danger"), { confirm: t("env.confirmDelete", { name: variable.name }) }) : ""}</div>`,
+    named(variable),
+    shown(variable),
+    changed(variable),
+    `<div class="actions">${canWrite ? `<a class="btn ghost sm" href="/admin/env/${h(variable.name)}">${h(t("ui.edit"))}</a>` : ""}${remove(variable)}</div>`,
   ]);
-  const missingBlock = missing.length
-    ? section(t("env.missing"), `<p class="muted">${h(t("env.missingHint"))}</p>${table([t("env.name"), t("env.usedBy")], missing.map((item) => [`<span class="mono">${h(item.name)}</span>`, h(item.usedBy.join(", "))]), "")}`)
+  const outside = undeclared.length
+    ? section(t("env.undeclared"), `<p class="muted">${h(t("env.undeclaredHint"))}</p>${table([t("env.name"), t("env.usedBy"), t("env.changed"), ""], undeclared.map((item) => [named(item), h(item.usedBy.join(", ")), changed(item), `<div class="actions">${remove(item)}</div>`]), "")}`)
     : "";
-  const create = canWrite ? section(t("env.add"), form("/admin/env", envFields(view, null))) : "";
   const history = user.can.admin
     ? section(t("env.history"), table([t("env.when"), t("env.name"), t("env.action"), t("env.who")], (await ctx.env.history(100)).map((row) => [h(formatDateTime(lang, timeZone, row.ts)), `<span class="mono">${h(row.name)}</span>`, h(t(`env.actions.${row.action}`)), h(row.actor)]), t("ui.empty")))
     : "";
-  return page(view, t("nav.env"), `<p class="muted">${h(t("env.intro"))}</p>${missingBlock}${section(t("env.list"), table([t("env.name"), t("env.value"), t("env.changed"), ""], rows, t("ui.empty")))}${create}${history}`);
+  return page(view, t("nav.env"), `<p class="muted">${h(t("env.intro"))}</p>${section(t("env.list"), table([t("env.name"), t("env.value"), t("env.changed"), ""], rows, t("env.empty")))}${outside}${history}`);
 }
 
-function envFields(view: View, current: EnvVar | null): string {
-  const { t } = view;
-  return `<div class="row">
-${field(t("env.name"), input("name", current?.name ?? "", { required: true, disabled: current !== null, pattern: "[A-Z][A-Z0-9_]{0,63}", placeholder: "API_URL" }), t("env.nameHint"))}
-${field(t("env.value"), input("value", current?.value ?? "", { required: true }), t("env.valueHint"))}
-</div>
-${field(t("env.description"), textarea("description", current?.description ?? "", 2))}
-${button(t("ui.save"))}`;
+function envInput(variable: EnvVar): string {
+  const current = variable.saved ?? variable.value ?? "";
+  if (variable.options) {
+    const choices = variable.options.map((option): [string, string] => [option, option]);
+    return select("value", current, variable.options.includes(current) ? choices : [["", "—"], ...choices]);
+  }
+  if (variable.type === "url") return input("value", current, { required: true, type: "url", placeholder: "https://" });
+  return input("value", current, { required: true, pattern: variable.type === "number" ? "-?[0-9]+(\\.[0-9]+)?" : undefined });
 }
 
 export async function envFormPage(ctx: Ctx, view: View, name: string): Promise<Response> {
   const { t } = view;
   const variable = (await ctx.env.list()).find((item) => item.name === name);
-  if (!variable) return page(view, t("nav.env"), `<p class="flash error">${h(t("error.ENV_NOT_FOUND"))}</p>`, 404);
-  const unreadable = variable.value === null ? `<p class="flash error">${h(t("env.unreadableHint"))}</p>` : "";
-  return page(view, variable.name, `<p><a href="/admin/env">← ${h(t("nav.env"))}</a></p>${unreadable}${section(t("ui.edit"), form(`/admin/env/${variable.name}`, envFields(view, variable)))}`);
-}
-
-export async function createEnvAction(ctx: Ctx, request: Request, user: User): Promise<Response> {
-  const data = await readForm(request);
-  const problem = await ctx.env.create({ name: data.get("name").trim(), value: data.get("value").trim(), description: data.get("description").trim() }, user.email);
-  return done("/admin/env", problem ? { error: problem } : { ok: "saved" });
+  if (!variable) return page(view, t("nav.env"), `<p class="flash error">${h(t("error.ENV_NOT_DECLARED"))}</p>`, 404);
+  const warning = variable.state === "unreadable" ? t("env.unreadableHint") : variable.state === "invalid" ? t("env.invalidHint") : "";
+  const hint = [variable.default === undefined ? "" : t("env.defaultHint", { value: variable.default }), t("env.valueHint")].filter(Boolean).join(" ");
+  return page(view, variable.name, `<p><a href="/admin/env">← ${h(t("nav.env"))}</a></p>${warning ? `<p class="flash error">${h(warning)}</p>` : ""}${section(t("ui.edit"), `${variable.description ? `<p class="muted">${h(variable.description)}</p>` : ""}${form(`/admin/env/${variable.name}`, `${field(t("env.value"), envInput(variable), hint)}${button(t("ui.save"))}`)}`)}`);
 }
 
 export async function saveEnvAction(ctx: Ctx, request: Request, user: User, name: string): Promise<Response> {
   const data = await readForm(request);
-  const problem = await ctx.env.update(name, { value: data.get("value").trim(), description: data.get("description").trim() }, user.email);
+  const problem = await ctx.env.save(name, data.get("value").trim(), user.email);
   if (!problem) return done("/admin/env", { ok: "saved" });
-  return done(problem !== "ENV_NOT_FOUND" && ENV_NAME.test(name) ? `/admin/env/${name}` : "/admin/env", { error: problem });
+  return done(problem === "ENV_NOT_DECLARED" ? "/admin/env" : `/admin/env/${name}`, { error: problem });
 }
 
 export async function deleteEnvAction(ctx: Ctx, user: User, name: string): Promise<Response> {

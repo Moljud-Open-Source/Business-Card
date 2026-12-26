@@ -1,20 +1,21 @@
 import raw from "../site.gen.json" with { type: "json" };
+import type { EnvSchema } from "./env-schema.ts";
 
-// The files of sandbox/site/ and sandbox/agent/, packed by `npm run site:build`
+// The files of sandbox/site/ and sandbox/agent/, and sandbox/env.json, packed by `npm run site:build`
 // (the Worker has no file system). Paths are relative to sandbox/:
 // "site/index.html", "agent/docs/engine.md".
 
 export interface Manifest {
   version: number;
   files: Record<string, string>;
-  /** Names used as env.NAME in site/: the backoffice lists the ones not configured. */
-  env: string[];
+  /** The environment variables the site has: sandbox/env.json, already checked. */
+  env: EnvSchema;
 }
 
 export const MANIFEST: Manifest = {
   version: typeof raw.version === "number" ? raw.version : 1,
   files: (raw.files ?? {}) as Record<string, string>,
-  env: Array.isArray(raw.env) ? (raw.env as string[]) : [],
+  env: (Array.isArray(raw.env) ? {} : (raw.env ?? {})) as unknown as EnvSchema,
 };
 
 /** Shell-style glob: `*` within a folder, `**` across folders, `?` one character. */

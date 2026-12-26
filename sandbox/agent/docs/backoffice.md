@@ -10,8 +10,8 @@ O painel fica em `/admin` e só abre para quem o Chancela autoriza. Os textos es
 | Configurar o agente (modelos, chaves, limites, textos) | sim | sim | não |
 | Cadastrar as APIs do agente | sim | sim | não |
 | Configurar e limpar o cache | sim | sim | não |
-| Ver valores, criar e mudar variáveis de ambiente | sim | sim | não |
-| Apagar variáveis de ambiente e ver o histórico delas | sim | não | não |
+| Ver e mudar os valores das variáveis de ambiente | sim | sim | não |
+| Apagar os valores das variáveis de ambiente e ver o histórico | sim | não | não |
 | Retenção e fuso horário | sim | não | não |
 
 Quem só tem `readAll` vê as mesmas páginas, menos **Configurações**, sem poder mudar nada e sem ver os valores das variáveis de ambiente.
@@ -22,7 +22,7 @@ Quem só tem `readAll` vê as mesmas páginas, menos **Configurações**, sem po
 - **Acessos**: cada requisição, com filtros por período, IP, rota, caminho, status, tipo (site, API, painel), robô, login e navegador. Pagina por cursor e exporta CSV.
 - **Agente**: tudo do agente numa área só, em abas: visão geral, modelos, limites, textos e APIs. Veja [Agente](/docs/agente) e [APIs do agente](/docs/apis).
 - **Cache**: veja [Cache](/docs/cache).
-- **Variáveis de ambiente**: veja [Variáveis de ambiente](/docs/variaveis).
+- **Variáveis de ambiente**: os valores das variáveis declaradas em `sandbox/env.json`. Veja [Variáveis de ambiente](/docs/variaveis).
 - **Configurações** (administradores): fuso horário e retenção.
 - **Sobre**: a versão instalada e o que cada permissão permite.
 

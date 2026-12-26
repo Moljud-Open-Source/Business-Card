@@ -8,6 +8,7 @@ import type { Handler } from "../../../deps/server.ts";
 import { createApp } from "../app.ts";
 import type { Ctx } from "../context.ts";
 import { type Customization, defineCustom } from "../extend.ts";
+import type { EnvSchema } from "../env-schema.ts";
 import type { Manifest } from "../manifest.ts";
 
 type Statement = { all(...params: unknown[]): unknown[] };
@@ -109,7 +110,7 @@ export async function kit(options: KitOptions = {}): Promise<Kit> {
     alarms: {} as Deps["alarms"],
     files: {} as Deps["files"],
   } as unknown as Deps;
-  const manifest: Manifest = { version: 1, files: {}, env: [], ...options.manifest };
+  const manifest: Manifest = { version: 1, files: {}, env: {}, ...options.manifest };
   const ctx = createApp(deps, options.custom ?? defineCustom({}), manifest);
 
   const fetch = async (path: string, init: RequestInit & { ip?: string; origin?: string } = {}) => {
@@ -142,6 +143,9 @@ export async function kit(options: KitOptions = {}): Promise<Kit> {
   };
   return { ctx, databases, fetch, calls, runCron: async (time) => { for (const job of crons) await job(time); } };
 }
+
+/** An env.json that declares these names as plain texts. */
+export const textVars = (...names: string[]): EnvSchema => Object.fromEntries(names.map((name) => [name, { description: "", type: "text" }]));
 
 // ---------------------------------------------------------------- Chancela stand-in
 

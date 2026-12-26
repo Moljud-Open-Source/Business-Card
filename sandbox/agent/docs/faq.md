@@ -22,7 +22,7 @@ No `npm run dev`, a mensagem diz o arquivo e a linha do template. Publicado, só
 
 ## Posso usar uma API que pede chave numa página?
 
-Sim: cadastre a chave em **Variáveis de ambiente** (`/admin/env`) e use `env.NOME` dentro de `fetch`, sem imprimir a chave na página. Veja [Variáveis de ambiente](/docs/variaveis).
+Sim: declare a variável em `sandbox/env.json`, publique, preencha a chave em **Variáveis de ambiente** (`/admin/env`) e use `env.NOME` dentro de `fetch`, sem imprimir a chave na página. Veja [Variáveis de ambiente](/docs/variaveis).
 
 ## Onde ponho imagens?
 
