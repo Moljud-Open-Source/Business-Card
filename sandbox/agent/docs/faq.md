@@ -10,11 +10,11 @@ Sua conta do Chancela não tem `readAll` nem `writeAll` neste app. Peça a um ad
 
 ## O agente não aparece no site
 
-Ele só aparece ligado e com um modelo cadastrado (`/admin/agent`). Publicado, precisa também das chaves do Turnstile (`/admin/agent/abuse`). Confira se o layout inclui `_partials/agent-widget.html`.
+Ele só aparece ligado e com um modelo cadastrado (`/admin/agent/models`). Confira se o layout inclui `_partials/agent-widget.html`.
 
 ## O que acontece quando o limite de tokens estoura?
 
-O visitante recebe a mensagem de limite (editável em `/admin/agent`) e a API responde 429 com `Retry-After`, o tempo até a meia-noite no fuso do painel. Os contadores recomeçam no dia seguinte.
+O visitante recebe a mensagem de limite (editável em `/admin/agent/messages`) e a API responde 429 com `Retry-After`, o tempo até a meia-noite no fuso do painel. Os contadores recomeçam no dia seguinte.
 
 ## Uma página mostra erro 500
 

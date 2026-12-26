@@ -20,7 +20,7 @@ Quem só tem `readAll` vê todas as páginas, sem poder mudar nada.
 
 - **Painel**: acessos de hoje, ontem, 7 dias, 30 dias e 12 meses, cada um comparado ao período anterior; gráficos por dia e por hora; rotas, origens e países mais comuns. Lê só os totais, por isso é rápido.
 - **Acessos**: cada requisição, com filtros por período, IP, rota, caminho, status, tipo (site, API, painel), robô, login e navegador. Pagina por cursor e exporta CSV.
-- **Agente**, **Proteção** e **APIs do agente**: veja [Agente](/docs/agente) e [APIs do agente](/docs/apis).
+- **Agente**: tudo do agente numa área só, em abas: visão geral, modelos, limites, textos e APIs. Veja [Agente](/docs/agente) e [APIs do agente](/docs/apis).
 - **Cache**: veja [Cache](/docs/cache).
 - **Segredos**: veja [Segredos](/docs/segredos).
 - **Configurações** (administradores): fuso horário e retenção.

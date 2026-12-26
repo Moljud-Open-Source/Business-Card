@@ -6,11 +6,14 @@ can automatically. Each version is published as a tag `vX.Y.Z`.
 
 ## [Unreleased]
 
-`MASTER_KEY` is no longer needed.
+`MASTER_KEY` is no longer needed, a model can be tested before saving, and the agent's protection page is gone.
 
-- Model keys, the Turnstile secret and the template's secrets are saved as typed in the site's database, without encryption of their own. Whoever can read the database can read them; the backoffice still shows only the last 4 characters.
-- The key that signs the agent's sessions is random, created on first use and kept in the database. Open chats solve Turnstile once more after the update.
-- **What a site must do:** nothing right away: values saved encrypted still open while `MASTER_KEY` is set. To remove it, first type again every model key, the Turnstile secret and every template secret.
+- Removed `/admin/agent/abuse` and all it configured: Turnstile, signed sessions (`POST /api/agent/session`), requests per minute and hour, message size limits, address blocks and allowed origins. The daily token limits, for everyone and per address, stay in `/admin/agent/limits`. The update deletes the saved protection settings, the Turnstile secret and the blocks.
+- The chat works only on the site itself: other sites can no longer embed it.
+- Everything about the agent is one item of the backoffice menu, with tabs: overview, models, limits, texts and APIs.
+- `/admin/agent/models`: the button **Test** of each model asks it a short question with the values typed, without saving, and shows the answer or why it failed. It needs `writeAll`, and its tokens do not count towards the agent's limits.
+- Model keys and the template's secrets are saved as typed in the site's database, without encryption of their own. Whoever can read the database can read them; the backoffice still shows only the last 4 characters.
+- **What a site must do:** nothing right away: values saved encrypted still open while `MASTER_KEY` is set. To remove it, first type again every model key and every template secret. If another site embeds the chat, remove it there; code that calls `POST /api/agent` no longer asks for a session.
 - Updates can also run on GitHub, started by a web request: `.github/workflows/sync.yml`, created in the site by the next update when it is missing.
 
 ## [0.2.0] - 2026-12-22

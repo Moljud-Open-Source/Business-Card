@@ -1,10 +1,9 @@
 import type { Tests } from "../../../deps/testing.ts";
 import type { Ctx } from "../context.ts";
-import { addBlock, inCidr, issueSession, parseCidr, validSession } from "./abuse.ts";
 import { buildUrl, callApi, privateHost, saveApi, validateApi } from "./apis.ts";
 import { reserveTokens } from "./limits.ts";
 import { converse, trimHistory } from "./routes.ts";
-import { kit } from "../testing/kit.ts";
+import { CHANCELA_SECRETS, type People, chancelaAnswer, kit, session } from "../testing/kit.ts";
 
 const ANTHROPIC = "https://anthropic.test";
 const OPENAI = "https://openai.test/v1";
@@ -62,6 +61,59 @@ export default function ({ test, assert }: Tests) {
     assert.equal(tokens, 16, "the failed call gave its reservation back; the answer was settled to its real usage");
   });
 
+  test("testing a model uses the values typed, saves nothing, never shows the key and needs writeAll", async () => {
+    const people: People = {
+      "writer-session-token-0001": { email: "writer@example.com", props: { readAll: true, writeAll: true } },
+      "reader-session-token-0001": { email: "reader@example.com", props: { readAll: true } },
+    };
+    const keys: (string | null)[] = [];
+    let tools = 0;
+    const app = await kit({
+      secrets: CHANCELA_SECRETS,
+      http: async (request) => {
+        const chancela = await chancelaAnswer(people, request);
+        if (chancela) return chancela;
+        const key = request.headers.get("x-api-key");
+        keys.push(key);
+        tools = ((await request.json()) as { tools: unknown[] }).tools.length;
+        return key === "sk-bad-key-0009" ? new Response(`invalid key ${key}`, { status: 401 }) : anthropicText("Olá <b>editor</b>");
+      },
+    });
+    await withModels(app.ctx);
+    const before = await app.ctx.settings.get("agent");
+    const run = (who: string, key: string, baseUrl = ANTHROPIC) => app.fetch("/admin/agent/models/test", {
+      method: "POST",
+      headers: { Cookie: session(who), "Content-Type": "application/x-www-form-urlencoded", Origin: "https://site.example" },
+      body: new URLSearchParams({ which: "fallback", provider: "anthropic", baseUrl, model: "typed-model", key }).toString(),
+    });
+    const good = await (await run("writer-session-token-0001", "sk-typed-key-0003")).text();
+    assert(good.includes('data-test-result><p class="flash ok"') && good.includes("editor") && !good.includes("<b>editor"), "the answer, escaped");
+    assert(tools > 0, "the agent's tools go along");
+    assert((await (await run("writer-session-token-0001", "")).text()).includes("flash ok"), "a blank key uses the saved one");
+    const bad = await (await run("writer-session-token-0001", "sk-bad-key-0009")).text();
+    assert(bad.includes('data-test-result><p class="flash error"') && bad.includes("status 401") && !bad.includes("sk-bad-key-0009"));
+    assert((await (await run("writer-session-token-0001", "x", "http://plain.test")).text()).includes("flash error"));
+    assert.equal((await run("reader-session-token-0001", "x")).status, 403);
+    assert.equal(keys, ["sk-typed-key-0003", "sk-fallback-secret-0002", "sk-bad-key-0009"]);
+    assert.equal(await app.ctx.settings.get("agent"), before, "nothing was saved");
+
+    // The agent's area: one menu item, a tab per page, and each form changes only its own fields.
+    for (const tab of ["", "/models", "/limits", "/messages", "/apis"]) {
+      const response = await app.fetch(`/admin/agent${tab}`, { headers: { Cookie: session("reader-session-token-0001") } });
+      const html = await response.text();
+      assert.equal(response.status, 200, tab);
+      assert(html.includes(`<nav class="tabs"`) && html.includes(`<a href="/admin/agent${tab}" aria-current="page">`), `the tab of /admin/agent${tab}`);
+    }
+    const save = (path: string, body: Record<string, string>) => app.fetch(path, {
+      method: "POST", headers: { Cookie: session("writer-session-token-0001"), "Content-Type": "application/x-www-form-urlencoded", Origin: "https://site.example" }, body: new URLSearchParams(body).toString(),
+    });
+    assert.equal((await save("/admin/agent/limits", { dailyTokens: "77", ipDailyTokens: "" })).headers.get("Location"), "/admin/agent/limits?ok=saved");
+    assert.equal((await save("/admin/agent/messages", { msg_limit_en: "Later" })).status, 303);
+    assert.equal(await app.ctx.settings.get("agent"), { ...before, dailyTokens: 77, messages: { limit: { en: "Later" }, disabled: {} } });
+    assert.equal((await save("/admin/agent", {})).status, 303);
+    assert.equal(await app.ctx.settings.get("agent"), { ...before, enabled: false, dailyTokens: 77, messages: { limit: { en: "Later" }, disabled: {} } });
+  });
+
   test("the history sent to the model is the last messages that fit, starting with a question", () => {
     const messages = [
       { role: "user" as const, content: "a".repeat(50) }, { role: "assistant" as const, content: "b".repeat(50) },
@@ -71,72 +123,24 @@ export default function ({ test, assert }: Tests) {
     assert.equal(trimHistory(messages, 2, 10_000).map((message) => message.content[0]), ["e"]);
   });
 
-  test("anti-abuse: session token, address binding, expiry, rate limit, origins, blocks and sizes", async () => {
-    let verified = 0;
-    const app = await kit({
-      http: async (request) => {
-        if (request.url.startsWith("https://challenges.cloudflare.com/")) {
-          verified++;
-          const body = new URLSearchParams(await request.text());
-          return Response.json({ success: body.get("response") === "good-answer" });
-        }
-        return anthropicText("Resposta");
-      },
-    });
+  test("a question is answered with no session; refused when the agent is off, unreadable, too large or over the limit", async () => {
+    const app = await kit({ http: async () => anthropicText("Resposta") });
     await withModels(app.ctx);
     const agent = await app.ctx.settings.get("agent");
     agent.primary = agent.fallback;
     await app.ctx.settings.set("agent", agent, "test");
-    const abuse = await app.ctx.settings.get("abuse");
-    abuse.turnstileSecret = "turnstile-secret";
-    abuse.perMinute = 4;
-    abuse.origins = ["https://partner.example"];
-    await app.ctx.settings.set("abuse", abuse, "test");
-
-    const ask = (token: string | null, ip = "203.0.113.7", extra: RequestInit & { origin?: string } = {}) => app.fetch("/api/agent", {
-      method: "POST", ip, ...extra,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(extra.headers as Record<string, string> | undefined) },
-      body: extra.body ?? JSON.stringify({ messages: [{ role: "user", content: "Oi" }] }),
-    });
-    assert.equal((await ask(null)).status, 401, "no session token");
-    const refused = await app.fetch("/api/agent/session", { method: "POST", body: JSON.stringify({ turnstile: "bad" }) });
-    assert.equal(refused.status, 401);
-    const session = await app.fetch("/api/agent/session", { method: "POST", body: JSON.stringify({ turnstile: "good-answer" }) });
-    assert.equal(session.status, 200);
-    const { token } = (await session.json()) as { token: string };
-    assert.equal(verified, 2);
-
-    assert.equal((await ask(token, "198.51.100.99")).status, 401, "a token from another address");
-    assert(!(await validSession(app.ctx, token, "203.0.113.7", Date.now() + 31 * 60_000)), "an expired token");
-    const answer = await ask(token);
-    assert.equal(answer.status, 200);
-    assert.equal(answer.headers.get("Content-Type"), "text/event-stream; charset=utf-8");
+    const ask = (content: unknown = "Oi") => app.fetch("/api/agent", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content }] }) });
+    const answer = await ask();
+    assert.equal([answer.status, answer.headers.get("Content-Type")], [200, "text/event-stream; charset=utf-8"]);
     assert((await answer.text()).includes('event: text\ndata: {"text":"Resposta"}'));
-    assert.equal((await ask(token)).status, 200);
-    const limited = await ask(token);
-    assert.equal(limited.status, 429, "the fifth request of the minute (session included)");
+    assert.equal((await ask(1)).status, 400);
+    assert.equal((await ask("x".repeat(200_001))).status, 413);
+    await app.ctx.settings.set("agent", { ...agent, ipDailyTokens: 1 }, "test");
+    const limited = await ask();
+    assert.equal(limited.status, 429);
     assert(Number(limited.headers.get("Retry-After")) > 0);
-
-    const other = await issueSession(app.ctx, "198.51.100.5", 30);
-    const foreign = await ask(other.token, "198.51.100.5", { headers: { Origin: "https://evil.example" } });
-    assert.equal(foreign.status, 403);
-    assert.equal(foreign.headers.get("Access-Control-Allow-Origin"), null);
-    const partner = await app.fetch("/api/agent", { method: "OPTIONS", ip: "198.51.100.5", headers: { Origin: "https://partner.example" } });
-    assert.equal(partner.headers.get("Access-Control-Allow-Origin"), "https://partner.example");
-    const tooLong = await ask(other.token, "198.51.100.5", { body: JSON.stringify({ messages: [{ role: "user", content: "x".repeat(5000) }] }) });
-    assert.equal(tooLong.status, 413);
-    await addBlock(app.ctx, "198.51.100.0/24", "test", null, "test");
-    assert.equal((await ask(other.token, "198.51.100.5")).status, 403, "a blocked range");
-  });
-
-  test("addresses and ranges, IPv4 and IPv6", () => {
-    assert(inCidr("203.0.113.9", "203.0.113.0/24"));
-    assert(!inCidr("203.0.114.9", "203.0.113.0/24"));
-    assert(inCidr("2001:db8::1", "2001:db8::/32"));
-    assert(!inCidr("2001:db9::1", "2001:db8::/32"));
-    assert(inCidr("::ffff:203.0.113.9", "::ffff:203.0.113.0/120"));
-    assert(inCidr("203.0.113.9", "203.0.113.9"));
-    for (const bad of ["203.0.113.0/33", "300.1.1.1", "2001:db8::/129", "abc", "1.2.3.4/x", ""]) assert.equal(parseCidr(bad), null, bad);
+    await app.ctx.settings.set("agent", { ...agent, enabled: false }, "test");
+    assert.equal((await ask()).status, 503);
   });
 
   test("agent APIs: only registered and active, safe paths, no private hosts, GET unless writing is allowed, answers cut", async () => {

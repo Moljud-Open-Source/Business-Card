@@ -1,6 +1,5 @@
-// The agent's floating chat. One script for any page, of this site or of an
-// origin allowed in /admin/agent/abuse:
-//   <script src="https://example.com/_core/widget.js" defer></script>
+// The agent's floating chat. One script for any page of this site:
+//   <script src="/_core/widget.js" defer></script>
 // Optional attributes: data-lang="en", data-open="true".
 // It lives in a shadow root, so the page's CSS does not change it. Answers are
 // shown as text (never as HTML).
@@ -19,8 +18,6 @@ export const WIDGET_CSS = `:host{all:initial;font:15px/1.45 var(--f-body,system-
 .msg.agent{align-self:flex-start;background:#fff;border:1px solid #E8E8E5;border-bottom-left-radius:4px}
 .msg.note{align-self:center;background:transparent;color:#6B6B6F;font-size:.85rem;text-align:center}
 .msg.error{align-self:center;color:#B53A12;font-size:.88rem;text-align:center}
-.challenge{display:flex;justify-content:center;padding:.4rem}
-.challenge:empty{display:none}
 form{display:flex;gap:.5rem;padding:.7rem;border-top:1px solid #E8E8E5;background:#fff}
 textarea{flex:1;resize:none;font:inherit;padding:.5rem .6rem;border:1px solid #D8D8D4;border-radius:8px;min-height:2.4rem;max-height:7rem;color:#0A0A0B;background:#fff}
 textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -38,7 +35,7 @@ export const WIDGET_JS = `(() => {
   const lang = (script && script.dataset.lang) || document.documentElement.lang || navigator.language || "";
   const startOpen = script && script.dataset.open === "true";
   const KEY = "bc-agent:" + base;
-  let config = null, session = null, busy = false, turnstileWidget = null;
+  let config = null, busy = false;
   let history = [];
   try { history = JSON.parse(sessionStorage.getItem(KEY) || "[]").slice(-40); } catch { history = []; }
 
@@ -48,10 +45,10 @@ export const WIDGET_JS = `(() => {
   root.innerHTML = '<link rel="stylesheet" href="' + base + '/_core/widget.css">' +
     '<button class="launcher" type="button" hidden><span class="dot"></span><span class="open-text"></span></button>' +
     '<section class="panel" role="dialog" aria-modal="false" hidden><div class="head"><span class="title"></span><button class="close" type="button">&times;</button></div>' +
-    '<div class="log" aria-live="polite"></div><div class="challenge"></div>' +
+    '<div class="log" aria-live="polite"></div>' +
     '<form><label style="flex:1;display:flex"><span class="sr" hidden></span><textarea rows="1" required></textarea></label><button class="send" type="submit"></button></form></section>';
   const $ = (selector) => root.querySelector(selector);
-  const launcher = $(".launcher"), panel = $(".panel"), log = $(".log"), form = $("form"), input = $("textarea"), sendButton = $(".send"), challengeBox = $(".challenge");
+  const launcher = $(".launcher"), panel = $(".panel"), log = $(".log"), form = $("form"), input = $("textarea"), sendButton = $(".send");
 
   function add(kind, text) {
     const item = document.createElement("div");
@@ -72,45 +69,6 @@ export const WIDGET_JS = `(() => {
     return response.json();
   }
 
-  function loadTurnstile() {
-    if (window.turnstile) return Promise.resolve(window.turnstile);
-    return new Promise((resolve, reject) => {
-      const tag = document.createElement("script");
-      tag.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-      tag.async = true;
-      tag.onload = () => resolve(window.turnstile);
-      tag.onerror = reject;
-      document.head.appendChild(tag);
-    });
-  }
-
-  async function getSession() {
-    if (session && session.expiresAt > Date.now() + 30000) return session.token;
-    let answer = "";
-    if (config.challenge) {
-      const turnstile = await loadTurnstile();
-      answer = await new Promise((resolve, reject) => {
-        challengeBox.textContent = "";
-        const box = document.createElement("div");
-        challengeBox.appendChild(box);
-        // Turnstile renders into the light DOM: the box is moved out of the shadow root.
-        const outer = document.createElement("div");
-        outer.style.cssText = "position:fixed;right:24px;bottom:96px;z-index:2147483002";
-        document.body.appendChild(outer);
-        turnstileWidget = turnstile.render(outer, {
-          sitekey: config.siteKey, size: "flexible",
-          callback: (token) => { outer.remove(); resolve(token); },
-          "error-callback": () => { outer.remove(); reject(new Error("challenge")); },
-        });
-      });
-      challengeBox.textContent = "";
-    }
-    const response = await fetch(base + "/api/agent/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turnstile: answer }), credentials: "omit" });
-    if (!response.ok) throw new Error("session");
-    session = await response.json();
-    return session.token;
-  }
-
   async function ask(text) {
     setBusy(true);
     add("user", text);
@@ -119,16 +77,14 @@ export const WIDGET_JS = `(() => {
     const pending = add("note", config.texts.thinking);
     let answer = null, full = "";
     try {
-      const token = await getSession();
       const response = await fetch(base + "/api/agent", {
         method: "POST", credentials: "omit",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: history, lang: config.lang }),
       });
       if (!response.ok) {
         let message = config.texts.error;
         try { const data = await response.json(); if (data.error && data.error.message) message = data.error.message; } catch {}
-        if (response.status === 401) session = null;
         throw new Error(message);
       }
       const reader = response.body.getReader();
@@ -163,7 +119,7 @@ export const WIDGET_JS = `(() => {
       if (full) { history.push({ role: "assistant", content: full }); save(); }
     } catch (error) {
       pending.remove();
-      add("error", error && error.message && error.message !== "session" && error.message !== "challenge" ? error.message : config.texts.challenge);
+      add("error", (error && error.message) || config.texts.error);
     } finally {
       setBusy(false);
       input.focus();
@@ -178,7 +134,6 @@ export const WIDGET_JS = `(() => {
     $(".close").setAttribute("aria-label", config.texts.close);
     input.placeholder = config.texts.placeholder;
     input.setAttribute("aria-label", config.texts.placeholder);
-    input.maxLength = config.maxMessageChars;
     sendButton.textContent = config.texts.send;
     for (const item of history) add(item.role === "user" ? "user" : "agent", item.content);
     launcher.hidden = false;

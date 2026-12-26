@@ -6,7 +6,7 @@ O que fica em `sandbox/public/` é servido antes do Worker e não conta.
 
 ## O que é guardado
 
-Para cada acesso: data e hora, rota (ex.: `/docs/:slug`) e caminho, IP, método, status, tipo (`site`, `api`, `admin`), navegador, se parece robô, o e-mail de quem estava no painel, a origem (referer), o país, a duração e, nas recusas, o motivo (`rate_limit`, `session`, `blocked`…).
+Para cada acesso: data e hora, rota (ex.: `/docs/:slug`) e caminho, IP, método, status, tipo (`site`, `api`, `admin`), navegador, se parece robô, o e-mail de quem estava no painel, a origem (referer), o país, a duração e, nas recusas, o motivo (`token_limit`, `disabled`…).
 
 ## Como é guardado
 

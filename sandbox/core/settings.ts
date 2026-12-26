@@ -30,7 +30,7 @@ export interface ModelSettings {
   timeoutMs: number;
 }
 
-export type PublicMessage = "limit" | "disabled" | "challenge";
+export type PublicMessage = "limit" | "disabled";
 
 export interface AgentSettings {
   enabled: boolean;
@@ -51,28 +51,10 @@ export interface AgentSettings {
   messages: Record<PublicMessage, Record<string, string>>;
 }
 
-export interface AbuseSettings {
-  enabled: boolean;
-  turnstileSiteKey: string;
-  /** As typed. Never shown again. */
-  turnstileSecret: string;
-  turnstileSecretLast4: string;
-  sessionMinutes: number;
-  perMinute: number;
-  perHour: number;
-  /** Origins allowed to call /api/agent from a browser, besides the site itself. */
-  origins: string[];
-  maxMessageChars: number;
-  maxHistoryChars: number;
-  maxMessages: number;
-  autoBlock: { enabled: boolean; strikes: number; windowMinutes: number; hours: number };
-}
-
 export interface SettingsMap {
   general: GeneralSettings;
   cache: CacheSettings;
   agent: AgentSettings;
-  abuse: AbuseSettings;
 }
 
 export const DEFAULTS: SettingsMap = {
@@ -88,21 +70,7 @@ export const DEFAULTS: SettingsMap = {
     historyMessages: 20,
     historyChars: 12_000,
     maxReadChars: 20_000,
-    messages: { limit: {}, disabled: {}, challenge: {} },
-  },
-  abuse: {
-    enabled: true,
-    turnstileSiteKey: "",
-    turnstileSecret: "",
-    turnstileSecretLast4: "",
-    sessionMinutes: 30,
-    perMinute: 10,
-    perHour: 100,
-    origins: [],
-    maxMessageChars: 4_000,
-    maxHistoryChars: 24_000,
-    maxMessages: 40,
-    autoBlock: { enabled: false, strikes: 5, windowMinutes: 10, hours: 24 },
+    messages: { limit: {}, disabled: {} },
   },
 };
 

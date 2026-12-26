@@ -4,8 +4,7 @@
 // sandbox/agent/eval.md (the lines that start with "- " under "## Questions"),
 // and prints the answers for a person to review. It goes through the real
 // /api/agent, so it uses the model, the limits and the files configured there.
-// On a local server (npm run dev) Turnstile uses Cloudflare's test keys. It
-// spends tokens of the configured model; it is not part of `npm run test`.
+// It spends tokens of the configured model; it is not part of `npm run test`.
 import { readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
@@ -24,25 +23,18 @@ if (questions.length === 0) {
   process.exit(1);
 }
 
-const config = (await (await fetch(`${base}/api/agent/config`)).json()) as { enabled: boolean; challenge: boolean };
+const config = (await (await fetch(`${base}/api/agent/config`)).json()) as { enabled: boolean };
 if (!config.enabled) {
   process.stderr.write(`✗ The agent at ${base} is off or has no model. Configure it in ${base}/admin/agent.\n`);
   process.exit(1);
 }
-const session = await fetch(`${base}/api/agent/session`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turnstile: "XXXX.DUMMY.TOKEN.XXXX" }) });
-if (!session.ok) {
-  process.stderr.write(`✗ No session (${session.status}). Against a published site, run it locally instead: npm run dev, then npm run agent:eval.\n`);
-  process.exit(1);
-}
-const { token } = (await session.json()) as { token: string };
-
 const report: string[] = [`# Agent eval: ${base}`, "", `${new Date().toISOString()}`, ""];
 for (const [index, question] of questions.entries()) {
   process.stdout.write(`(${index + 1}/${questions.length}) ${question}\n`);
   const started = Date.now();
   const response = await fetch(`${base}/api/agent`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ messages: [{ role: "user", content: question }] }),
   });
   let answer = "";

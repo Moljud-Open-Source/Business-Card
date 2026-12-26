@@ -3,7 +3,7 @@
 //
 //   /_core/admin.css   the backoffice's layout (colors come from /label/theme.css)
 //   /_core/admin.js    the backoffice's small behaviors: confirm, autosubmit
-//   /_core/widget.js   the agent's floating chat, for any page:
+//   /_core/widget.js   the agent's floating chat, for any page of the site:
 //                      <script src="/_core/widget.js" defer></script>
 //   /_core/widget.css  its look, loaded by widget.js
 import type { Route } from "../app.ts";
@@ -24,8 +24,6 @@ export function coreFiles(route: Route): void {
         "Content-Type": file.type,
         "Cache-Control": "public, max-age=300",
         "X-Content-Type-Options": "nosniff",
-        // The widget may be embedded by other sites listed in /admin/agent/abuse.
-        ...(path.startsWith("/_core/widget") ? { "Access-Control-Allow-Origin": "*", "Cross-Origin-Resource-Policy": "cross-origin" } : {}),
       },
     }));
   }

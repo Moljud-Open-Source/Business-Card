@@ -3,11 +3,11 @@
 // ever adds statements at the end of a list, and a site's data survives it.
 //
 //   config         settings of the backoffice, cache rules, the template's secrets,
-//                  the APIs the agent may call, blocked addresses
+//                  the APIs the agent may call
 //   cache          responses of `fetch` in templates and of the agent's APIs
 //   stats          analytics aggregates: per hour and route, per day and dimension
 //   views-YYYY-MM-DD   raw views of one day (in the backoffice's time zone)
-//   agent-usage    tokens and requests per day and address; API call counts
+//   agent-usage    tokens per day and address; API call counts
 import type { Database, Databases } from "../../deps/databases.ts";
 
 export const CONFIG_MIGRATIONS = [
@@ -30,6 +30,9 @@ export const CONFIG_MIGRATIONS = [
     '{"Accept":"application/vnd.github+json","User-Agent":"business-card-agent"}', 10000, 20000, 1, 3600, 1, 0, 0, 'template')`,
   "CREATE TABLE blocks (id INTEGER PRIMARY KEY, cidr TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', expires_at INTEGER, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE TABLE settings_audit (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, key TEXT NOT NULL, actor TEXT NOT NULL)",
+  // The agent's protection page (Turnstile, request limits, blocks) was removed: its data, a secret included, goes too.
+  "DROP TABLE blocks",
+  "DELETE FROM settings WHERE key IN ('abuse', 'session_key')",
 ];
 
 export const CACHE_MIGRATIONS = [
@@ -64,6 +67,8 @@ export const USAGE_MIGRATIONS = [
   "CREATE TABLE strikes (id INTEGER PRIMARY KEY, ip TEXT NOT NULL, ts INTEGER NOT NULL)",
   "CREATE INDEX strikes_ip_ts ON strikes (ip, ts)",
   "CREATE TABLE api_calls (day TEXT NOT NULL, name TEXT NOT NULL, calls INTEGER NOT NULL, failures INTEGER NOT NULL, PRIMARY KEY (day, name))",
+  "DROP TABLE hits",
+  "DROP TABLE strikes",
 ];
 
 export interface Stores {

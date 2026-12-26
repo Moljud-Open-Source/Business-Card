@@ -1,3 +1,4 @@
+import { reserveTokens } from "./agent/limits.ts";
 import type { Tests } from "../../deps/testing.ts";
 import { type View, decodeCursor, encodeCursor, housekeeping, queryViews, record } from "./analytics.ts";
 import { defineCustom } from "./extend.ts";
@@ -61,8 +62,8 @@ export default function ({ test, assert }: Tests) {
     const app = await kit({
       custom: defineCustom({ routes: ({ route }) => route("GET", "/boom", () => { throw new Error("boom"); }) }),
     });
-    await app.ctx.settings.set("agent", { ...(await app.ctx.settings.get("agent")), enabled: true }, "test");
-    await app.ctx.settings.set("abuse", { ...(await app.ctx.settings.get("abuse")), enabled: true }, "test");
+    await app.ctx.settings.set("agent", { ...(await app.ctx.settings.get("agent")), enabled: true, ipDailyTokens: 1 }, "test");
+    await reserveTokens(app.ctx, "203.0.113.7", 1);
     await app.fetch("/nothing-here");
     await app.fetch("/boom");
     await app.fetch("/api/nothing");
@@ -77,7 +78,7 @@ export default function ({ test, assert }: Tests) {
       { path: "/api/nothing", status: 404, kind: "api", is_bot: 0, reason: "" },
       { path: "/admin", status: 503, kind: "admin", is_bot: 0, reason: "" },
       { path: "/nothing-here", status: 404, kind: "site", is_bot: 1, reason: "" },
-      { path: "/api/agent", status: 401, kind: "api", is_bot: 0, reason: "session" },
+      { path: "/api/agent", status: 429, kind: "api", is_bot: 0, reason: "token_limit" },
     ]);
     const [{ views }] = await app.ctx.stores.stats.query<{ views: number }>("SELECT SUM(views) AS views FROM hourly");
     assert.equal(views, 6);

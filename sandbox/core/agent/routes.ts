@@ -1,11 +1,10 @@
 // The public agent's API.
 //
-//   GET  /api/agent/config   what the widget needs: enabled, Turnstile site key, texts
-//   POST /api/agent/session  Turnstile answer → session token bound to the address
+//   GET  /api/agent/config   what the widget needs: enabled, texts
 //   POST /api/agent          the question; the answer streams as server-sent events
 //
-// Order of the checks of a question, cheapest first: origin, enabled, block,
-// size (413), session (401), requests per minute/hour (429), tokens (429).
+// A question is refused when the agent is off (503), when it is not readable
+// (400, or 413 past MAX_BODY_BYTES) and when a daily token limit is over (429).
 // Every refusal is recorded in the analytics with its reason.
 import type { Route } from "../app.ts";
 import { type Ctx, requestReason } from "../context.ts";
@@ -14,8 +13,7 @@ import { client, fail, isLocal, json } from "../http.ts";
 import { matchLanguage, translate } from "../i18n.ts";
 import { readFile } from "../manifest.ts";
 import type { AgentSettings, ModelSettings, PublicMessage } from "../settings.ts";
-import { blockFor, checkTurnstile, corsFor, issueSession, strike, turnstileSecret, turnstileSiteKey, validSession } from "./abuse.ts";
-import { countRequest, reserveTokens, settleTokens } from "./limits.ts";
+import { reserveTokens, settleTokens } from "./limits.ts";
 import { callModel, estimateTokens, type Message, ProviderError, type Turn } from "./providers.ts";
 import { agentTools, runTool } from "./tools.ts";
 
@@ -43,8 +41,7 @@ interface Incoming {
 }
 
 /** Reads and checks the question; a string is the refusal code (413 or 400). */
-async function readQuestion(request: Request, ctx: Ctx): Promise<Incoming | { status: number; code: string }> {
-  const abuse = await ctx.settings.get("abuse");
+async function readQuestion(request: Request): Promise<Incoming | { status: number; code: string }> {
   const length = Number(request.headers.get("Content-Length") ?? "0");
   if (length > MAX_BODY_BYTES) return { status: 413, code: "TOO_LARGE" };
   let text: string;
@@ -62,20 +59,15 @@ async function readQuestion(request: Request, ctx: Ctx): Promise<Incoming | { st
   }
   const raw = (body as { messages?: unknown })?.messages;
   if (!Array.isArray(raw) || raw.length === 0) return { status: 400, code: "MESSAGES_REQUIRED" };
-  if (raw.length > abuse.maxMessages) return { status: 413, code: "TOO_MANY_MESSAGES" };
   const messages: Incoming["messages"] = [];
-  let total = 0;
   for (const item of raw) {
     const role = (item as { role?: unknown })?.role;
     const content = (item as { content?: unknown })?.content;
     if ((role !== "user" && role !== "assistant") || typeof content !== "string") return { status: 400, code: "BAD_MESSAGE" };
-    total += content.length;
     messages.push({ role, content });
   }
   const last = messages[messages.length - 1]!;
   if (last.role !== "user" || !last.content.trim()) return { status: 400, code: "BAD_MESSAGE" };
-  if (last.content.length > abuse.maxMessageChars) return { status: 413, code: "MESSAGE_TOO_LONG" };
-  if (total > abuse.maxHistoryChars) return { status: 413, code: "HISTORY_TOO_LONG" };
   return { messages, lang: langOf(request, (body as { lang?: unknown }).lang) };
 }
 
@@ -108,7 +100,7 @@ async function models(ctx: Ctx, agent: AgentSettings): Promise<Model[]> {
       try {
         key = await readStored(ctx.secrets, settings.key);
       } catch {
-        console.error(`agent: the ${label} model's key was saved encrypted by an older version and does not open without its MASTER_KEY; type it again in /admin/agent`);
+        console.error(`agent: the ${label} model's key was saved encrypted by an older version and does not open without its MASTER_KEY; type it again in /admin/agent/models`);
         continue;
       }
     }
@@ -188,32 +180,17 @@ export async function converse(ctx: Ctx, agent: AgentSettings, ip: string, lang:
 }
 
 export function agentRoutes(route: Route, ctx: Ctx): void {
-  const refuse = async (request: Request, status: number, code: string, reason: string, cors: Record<string, string>, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) => {
+  const refuse = (request: Request, status: number, code: string, reason: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) => {
     requestReason.set(request, reason);
-    return fail(status, code, extra, { ...cors, ...headers });
+    return fail(status, code, extra, headers);
   };
-
-  const preflight = async (request: Request) => {
-    const abuse = await ctx.settings.get("abuse");
-    const cors = corsFor(request, ctx, abuse);
-    if (!cors.allowed) return refuse(request, 403, "ORIGIN_NOT_ALLOWED", "origin", {});
-    return new Response(null, { status: 204, headers: cors.headers });
-  };
-  route("OPTIONS", "/api/agent", preflight);
-  route("OPTIONS", "/api/agent/*", preflight);
 
   route("GET", "/api/agent/config", async (request) => {
-    const [agent, abuse] = await Promise.all([ctx.settings.get("agent"), ctx.settings.get("abuse")]);
-    const cors = corsFor(request, ctx, abuse);
-    if (!cors.allowed) return refuse(request, 403, "ORIGIN_NOT_ALLOWED", "origin", {});
+    const agent = await ctx.settings.get("agent");
     const lang = langOf(request, new URL(request.url).searchParams.get("lang"));
-    const enabled = agent.enabled && (agent.primary !== null || agent.fallback !== null);
     return json({
-      enabled,
+      enabled: agent.enabled && (agent.primary !== null || agent.fallback !== null),
       lang,
-      challenge: abuse.enabled,
-      siteKey: abuse.enabled ? turnstileSiteKey(abuse, isLocal(request)) : null,
-      maxMessageChars: abuse.maxMessageChars,
       texts: {
         title: translate(lang, "agent.widget.title"),
         placeholder: translate(lang, "agent.widget.placeholder"),
@@ -223,79 +200,22 @@ export function agentRoutes(route: Route, ctx: Ctx): void {
         thinking: translate(lang, "agent.widget.thinking"),
         error: translate(lang, "agent.widget.error"),
         disabled: publicText(agent, "disabled", lang),
-        challenge: publicText(agent, "challenge", lang),
         limit: publicText(agent, "limit", lang),
       },
-    }, 200, cors.headers);
-  });
-
-  route("POST", "/api/agent/session", async (request) => {
-    const abuse = await ctx.settings.get("abuse");
-    const cors = corsFor(request, ctx, abuse);
-    if (!cors.allowed) return refuse(request, 403, "ORIGIN_NOT_ALLOWED", "origin", {});
-    const { ip } = client(request);
-    if (await blockFor(ctx, ip)) return refuse(request, 403, "BLOCKED", "blocked", cors.headers);
-    const local = isLocal(request);
-    if (abuse.enabled) {
-      const limited = await countRequest(ctx, ip, abuse.perMinute, abuse.perHour);
-      if (limited !== null) {
-        await strike(ctx, abuse, ip);
-        return refuse(request, 429, "RATE_LIMITED", "rate_limit", cors.headers, { retryAfter: limited }, { "Retry-After": String(limited) });
-      }
-      let secret: string | null;
-      try {
-        secret = await turnstileSecret(ctx, abuse, local);
-      } catch {
-        secret = null;
-      }
-      if (!secret) return refuse(request, 503, "TURNSTILE_NOT_CONFIGURED", "turnstile", cors.headers);
-      let answer = "";
-      try {
-        const body = (await request.json()) as { turnstile?: unknown };
-        answer = typeof body?.turnstile === "string" ? body.turnstile : "";
-      } catch {
-        answer = "";
-      }
-      if (!(await checkTurnstile(ctx, secret, answer, ip))) {
-        await strike(ctx, abuse, ip);
-        return refuse(request, 401, "CHALLENGE_FAILED", "turnstile", cors.headers);
-      }
-    }
-    const session = await issueSession(ctx, ip, abuse.sessionMinutes);
-    return json(session, 200, cors.headers);
+    });
   });
 
   route("POST", "/api/agent", async (request) => {
-    const [agent, abuse] = await Promise.all([ctx.settings.get("agent"), ctx.settings.get("abuse")]);
-    const cors = corsFor(request, ctx, abuse);
-    if (!cors.allowed) return refuse(request, 403, "ORIGIN_NOT_ALLOWED", "origin", {});
+    const agent = await ctx.settings.get("agent");
     const { ip } = client(request);
-    const lang = langOf(request, null);
-    if (!agent.enabled) return refuse(request, 503, "AGENT_DISABLED", "disabled", cors.headers, { message: publicText(agent, "disabled", lang) });
-    if (await blockFor(ctx, ip)) return refuse(request, 403, "BLOCKED", "blocked", cors.headers);
+    if (!agent.enabled) return refuse(request, 503, "AGENT_DISABLED", "disabled", { message: publicText(agent, "disabled", langOf(request, null)) });
 
-    const question = await readQuestion(request, ctx);
-    if ("code" in question) {
-      if (question.status === 413) await strike(ctx, abuse, ip);
-      return refuse(request, question.status, question.code, question.status === 413 ? "too_large" : "bad_request", cors.headers);
-    }
-    if (abuse.enabled) {
-      const header = request.headers.get("Authorization") ?? "";
-      const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-      if (!(await validSession(ctx, token, ip))) {
-        await strike(ctx, abuse, ip);
-        return refuse(request, 401, "SESSION_REQUIRED", "session", cors.headers, { message: publicText(agent, "challenge", question.lang) });
-      }
-      const limited = await countRequest(ctx, ip, abuse.perMinute, abuse.perHour);
-      if (limited !== null) {
-        await strike(ctx, abuse, ip);
-        return refuse(request, 429, "RATE_LIMITED", "rate_limit", cors.headers, { retryAfter: limited, message: publicText(agent, "limit", question.lang) }, { "Retry-After": String(limited) });
-      }
-    }
+    const question = await readQuestion(request);
+    if ("code" in question) return refuse(request, question.status, question.code, question.status === 413 ? "too_large" : "bad_request");
     // A first check of the daily limits, so a visitor over them gets a plain 429 instead of a stream.
     const probe = await reserveTokens(ctx, ip, 1);
     if (!("tokens" in probe)) {
-      return refuse(request, 429, probe.limit === "ip" ? "IP_LIMIT" : "DAILY_LIMIT", "token_limit", cors.headers,
+      return refuse(request, 429, probe.limit === "ip" ? "IP_LIMIT" : "DAILY_LIMIT", "token_limit",
         { retryAfter: probe.retryAfter, message: publicText(agent, "limit", question.lang) }, { "Retry-After": String(probe.retryAfter) });
     }
     await settleTokens(ctx, probe, 0);
@@ -322,7 +242,7 @@ export function agentRoutes(route: Route, ctx: Ctx): void {
     void work;
     return new Response(readable, {
       status: 200,
-      headers: { ...cors.headers, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no" },
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no" },
     });
   });
 

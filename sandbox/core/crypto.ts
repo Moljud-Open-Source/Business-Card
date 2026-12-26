@@ -1,11 +1,7 @@
 // What the backoffice stores and must never show again (the API keys of the
-// models, the Turnstile secret, the template's secrets) is saved as typed in the
+// models, the template's secrets) is saved as typed in the
 // `config` database: no Worker secret is needed. Whoever can read that database
 // can read the values.
-//
-// The HMAC key of the agent's session tokens is random, created on first use and
-// kept in the same database.
-import type { Database } from "../../deps/databases.ts";
 import type { Secrets } from "../../deps/secrets.ts";
 
 function b64url(bytes: Uint8Array): string {
@@ -34,38 +30,6 @@ export async function readStored(secrets: Secrets, stored: string): Promise<stri
   if (!legacy) return stored;
   const aes = await crypto.subtle.importKey("raw", fromB64(secrets.get("MASTER_KEY").trim()), "AES-GCM", false, ["decrypt"]);
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(legacy[1]!) }, aes, fromB64(legacy[2]!)));
-}
-
-const SESSION_KEY = "session_key";
-// Only finished keys are kept: on Workers, a request may not wait for another's pending work.
-const sessionKeys = new WeakMap<Database, CryptoKey>();
-
-async function sessionKey(config: Database): Promise<CryptoKey> {
-  const kept = sessionKeys.get(config);
-  if (kept) return kept;
-  const read = () => config.query<{ value: string }>("SELECT value FROM settings WHERE key = ?", SESSION_KEY);
-  let [row] = await read();
-  if (!row) {
-    // Two copies of the app may get here together: the first insert wins and both read it.
-    await config.query("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING", SESSION_KEY, randomToken(), Date.now());
-    [row] = await read();
-  }
-  const key = await crypto.subtle.importKey("raw", fromB64(row!.value), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-  sessionKeys.set(config, key);
-  return key;
-}
-
-export async function sign(config: Database, text: string): Promise<string> {
-  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", await sessionKey(config), new TextEncoder().encode(text))));
-}
-
-export async function verify(config: Database, text: string, signature: string): Promise<boolean> {
-  const key = await sessionKey(config);
-  try {
-    return await crypto.subtle.verify("HMAC", key, fromB64(signature), new TextEncoder().encode(text));
-  } catch {
-    return false;
-  }
 }
 
 export async function sha256(text: string | Uint8Array<ArrayBuffer>): Promise<string> {

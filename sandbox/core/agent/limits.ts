@@ -5,8 +5,6 @@
 // statement, so parallel calls cannot together pass them. After the call, the
 // reservation is settled with the real usage the provider reported. The "day"
 // is the backoffice's time zone, so the counters start over at its midnight.
-//
-// Requests: counters per address per minute and per hour.
 import type { Ctx } from "../context.ts";
 import { dayOf, untilMidnight } from "../settings.ts";
 
@@ -52,19 +50,6 @@ export async function settleTokens(ctx: Ctx, reservation: Reservation, used: num
   await ctx.stores.usage.query("UPDATE tokens SET tokens = MAX(0, tokens + ?) WHERE day = ? AND key IN (?, ?)", delta, reservation.day, ipKey(reservation.ip), GLOBAL);
 }
 
-/** Counts one request of this address; null when it is within the limits, else the seconds to wait. */
-export async function countRequest(ctx: Ctx, ip: string, perMinute: number, perHour: number, now = Date.now()): Promise<number | null> {
-  const minute = Math.floor(now / 60_000);
-  const hour = Math.floor(now / 3_600_000);
-  const [[m], [h]] = await ctx.stores.usage.batch([
-    ["INSERT INTO hits (bucket, ip, count) VALUES (?, ?, 1) ON CONFLICT (bucket, ip) DO UPDATE SET count = count + 1 RETURNING count", `m:${minute}`, ip],
-    ["INSERT INTO hits (bucket, ip, count) VALUES (?, ?, 1) ON CONFLICT (bucket, ip) DO UPDATE SET count = count + 1 RETURNING count", `h:${hour}`, ip],
-  ]);
-  if (perMinute > 0 && Number(m!.count) > perMinute) return Math.max(1, Math.ceil(((minute + 1) * 60_000 - now) / 1000));
-  if (perHour > 0 && Number(h!.count) > perHour) return Math.max(1, Math.ceil(((hour + 1) * 3_600_000 - now) / 1000));
-  return null;
-}
-
 /** Today's tokens: the total and the addresses that used the most. */
 export async function usageToday(ctx: Ctx, now = Date.now()): Promise<{ day: string; total: number; top: { ip: string; tokens: number }[] }> {
   const { timeZone } = await ctx.settings.get("general");
@@ -92,13 +77,7 @@ export async function apiCallStats(ctx: Ctx, days = 7): Promise<{ day: string; n
   return ctx.stores.usage.query("SELECT day, name, calls, failures FROM api_calls ORDER BY day DESC, name LIMIT ?", days * 50);
 }
 
-/** Old counters go: request buckets after two days, strikes after a day, tokens after 400 days. */
+/** Token counters go after 400 days. */
 export async function pruneUsage(ctx: Ctx, now: number): Promise<void> {
-  const minute = Math.floor(now / 60_000) - 2 * 1440;
-  const hour = Math.floor(now / 3_600_000) - 48;
-  await ctx.stores.usage.batch([
-    ["DELETE FROM hits WHERE (bucket LIKE 'm:%' AND CAST(substr(bucket, 3) AS INTEGER) < ?) OR (bucket LIKE 'h:%' AND CAST(substr(bucket, 3) AS INTEGER) < ?)", minute, hour],
-    ["DELETE FROM strikes WHERE ts < ?", now - 86_400_000],
-    ["DELETE FROM tokens WHERE day < ?", new Date(now - 400 * 86_400_000).toISOString().slice(0, 10)],
-  ]);
+  await ctx.stores.usage.query("DELETE FROM tokens WHERE day < ?", new Date(now - 400 * 86_400_000).toISOString().slice(0, 10));
 }

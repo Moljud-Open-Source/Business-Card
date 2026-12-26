@@ -7,7 +7,7 @@ import { type Need, type User, guard } from "../auth.ts";
 import type { Ctx } from "../context.ts";
 import { fail, readForm, sameOrigin } from "../http.ts";
 import { LANGUAGES, LANGUAGE_COOKIE, pickLanguage } from "../i18n.ts";
-import { abusePage, addBlockAction, agentPage, apiFormPage, apisPage, deleteApiAction, removeBlockAction, saveAbuse, saveAgent, saveApiAction, saveModel, testApiAction } from "./agent.ts";
+import { agentPage, apiFormPage, apisPage, deleteApiAction, limitsPage, messagesPage, modelsPage, saveAgent, saveApiAction, saveLimits, saveMessages, saveModel, testApiAction, testModelAction } from "./agent.ts";
 import { aboutPage, addCacheRule, cachePage, clearCacheAction, createSecretAction, deleteCacheRule, deleteSecretAction, replaceSecretAction, saveCacheSettings, saveSettings, secretFormPage, secretsPage, settingsPage, testSecretAction } from "./data.ts";
 import { analyticsPage, dashboardJson, dashboardPage, viewsCsv, viewsJson } from "./dashboard.ts";
 import { type View, viewOf } from "./ui.ts";
@@ -41,11 +41,13 @@ export function backofficeRoutes(route: Route, ctx: Ctx): void {
 
   at("GET", "/admin/agent", "read", (_request, view) => agentPage(ctx, view));
   at("POST", "/admin/agent", "write", (request, _view, user) => saveAgent(ctx, request, user));
-  at("POST", "/admin/agent/model", "write", (request, _view, user) => saveModel(ctx, request, user));
-  at("GET", "/admin/agent/abuse", "read", (_request, view) => abusePage(ctx, view));
-  at("POST", "/admin/agent/abuse", "write", (request, _view, user) => saveAbuse(ctx, request, user));
-  at("POST", "/admin/agent/blocks", "write", (request, _view, user) => addBlockAction(ctx, request, user));
-  at("POST", "/admin/agent/blocks/delete", "write", (request) => removeBlockAction(ctx, request));
+  at("GET", "/admin/agent/models", "read", (_request, view) => modelsPage(ctx, view));
+  at("POST", "/admin/agent/models", "write", (request, _view, user) => saveModel(ctx, request, user));
+  at("POST", "/admin/agent/models/test", "write", (request, view) => testModelAction(ctx, view, request));
+  at("GET", "/admin/agent/limits", "read", (_request, view) => limitsPage(ctx, view));
+  at("POST", "/admin/agent/limits", "write", (request, _view, user) => saveLimits(ctx, request, user));
+  at("GET", "/admin/agent/messages", "read", (_request, view) => messagesPage(ctx, view));
+  at("POST", "/admin/agent/messages", "write", (request, _view, user) => saveMessages(ctx, request, user));
   at("GET", "/admin/agent/apis", "read", (_request, view) => apisPage(ctx, view));
   at("GET", "/admin/agent/apis/new", "write", (_request, view) => apiFormPage(ctx, view, null));
   at("POST", "/admin/agent/apis", "write", (request, _view, user) => saveApiAction(ctx, request, user, null));

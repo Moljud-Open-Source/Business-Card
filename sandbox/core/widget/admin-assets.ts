@@ -29,6 +29,10 @@ code,.mono,.num{font-family:var(--f-mono);font-size:.92em}
 .menu a{padding:.45rem .75rem;border-radius:6px;text-decoration:none;color:var(--ink-2);white-space:nowrap;font-weight:500}
 .menu a:hover{background:var(--col);color:var(--ink)}
 .menu a[aria-current="page"]{background:var(--ink);color:var(--surface)}
+.tabs{display:flex;gap:1.2rem;margin:0 0 1.4rem;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs a{padding:.5rem 0;border-bottom:2px solid transparent;text-decoration:none;color:var(--ink-2);white-space:nowrap;font-weight:500}
+.tabs a:hover{color:var(--ink)}
+.tabs a[aria-current="page"]{color:var(--ink);border-color:var(--accent)}
 .content{max-width:1180px;margin:0 auto;padding:1.6rem 1.5rem 4rem}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1.2rem 1.3rem;margin:0 0 1.2rem}
 .grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:0 0 1.2rem}
@@ -85,11 +89,31 @@ pre{background:var(--raise);border:1px solid var(--line);border-radius:6px;paddi
 @media (max-width:640px){.content{padding:1rem}.top{padding:.6rem 1rem}h1{font-size:1.4rem}}
 `;
 
-export const ADMIN_JS = `// Confirmations and automatic submits of the backoffice. No inline scripts: the CSP forbids them.
+export const ADMIN_JS = `// Confirmations, automatic submits and tests of the backoffice. No inline scripts: the CSP forbids them.
 document.addEventListener("submit", (event) => {
   const form = event.target;
   const text = form instanceof HTMLFormElement ? form.dataset.confirm : undefined;
   if (text && !window.confirm(text)) event.preventDefault();
+});
+// A button with data-test sends the form as typed and shows the answer below it, so nothing typed is lost.
+document.addEventListener("submit", async (event) => {
+  const form = event.target;
+  const button = event.submitter;
+  const output = form instanceof HTMLFormElement && button && button.hasAttribute("data-test") ? form.querySelector("[data-test-output]") : null;
+  if (!output) return;
+  event.preventDefault();
+  button.disabled = true;
+  output.textContent = button.dataset.test;
+  try {
+    const response = await fetch(button.formAction, { method: "POST", body: new URLSearchParams(new FormData(form)) });
+    const result = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("[data-test-result]");
+    if (!result) throw new Error("no result");
+    output.replaceChildren(result);
+  } catch {
+    output.textContent = button.dataset.testError;
+  } finally {
+    button.disabled = false;
+  }
 });
 document.addEventListener("change", (event) => {
   const target = event.target;

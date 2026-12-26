@@ -25,5 +25,5 @@ export interface Ctx {
 export const requestUser = new WeakMap<Request, string>();
 /** The route pattern, when the route knows better than its registered path ("/docs/:slug"). */
 export const requestRoute = new WeakMap<Request, string>();
-/** Why it was refused: "rate_limit", "blocked", "turnstile"... Shown in the analytics' filters. */
+/** Why it was refused: "token_limit", "disabled"... Shown in the analytics' filters. */
 export const requestReason = new WeakMap<Request, string>();

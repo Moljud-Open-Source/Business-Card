@@ -23,13 +23,27 @@ const MENU: { href: string; key: string; need: "read" | "write" | "admin" }[] = 
   { href: "/admin", key: "nav.dashboard", need: "read" },
   { href: "/admin/analytics", key: "nav.analytics", need: "read" },
   { href: "/admin/agent", key: "nav.agent", need: "read" },
-  { href: "/admin/agent/abuse", key: "nav.abuse", need: "read" },
-  { href: "/admin/agent/apis", key: "nav.apis", need: "read" },
   { href: "/admin/cache", key: "nav.cache", need: "read" },
   { href: "/admin/secrets", key: "nav.secrets", need: "read" },
   { href: "/admin/settings", key: "nav.settings", need: "admin" },
   { href: "/admin/about", key: "nav.about", need: "read" },
 ];
+
+/** Everything about the agent is one item of the menu, with its pages as tabs. */
+const AGENT_TABS: { href: string; key: string }[] = [
+  { href: "/admin/agent", key: "agent.tab.overview" },
+  { href: "/admin/agent/models", key: "agent.tab.models" },
+  { href: "/admin/agent/limits", key: "agent.tab.limits" },
+  { href: "/admin/agent/messages", key: "agent.tab.messages" },
+  { href: "/admin/agent/apis", key: "agent.tab.apis" },
+];
+
+function agentTabs(view: View): string {
+  if (view.path !== "/admin/agent" && !view.path.startsWith("/admin/agent/")) return "";
+  // "/admin/agent/apis/weather" is under APIs; the test of a model, under Models.
+  const current = AGENT_TABS.findLast((tab) => view.path === tab.href || view.path.startsWith(`${tab.href}/`));
+  return `<nav class="tabs" aria-label="${escape(view.t("nav.agent"))}">${AGENT_TABS.map((tab) => `<a href="${tab.href}"${tab === current ? ' aria-current="page"' : ""}>${escape(view.t(tab.key))}</a>`).join("")}</nav>\n`;
+}
 
 function head(title: string, lang: string): string {
   return `<!DOCTYPE html>
@@ -79,7 +93,7 @@ export function page(view: View, title: string, body: string, status = 200): Res
 </header>
 <nav class="menu" aria-label="${escape(t("ui.menu"))}">${menu}</nav>
 <main class="content">
-<h1>${escape(title)}</h1>
+${agentTabs(view)}<h1>${escape(title)}</h1>
 ${flash}
 ${body}
 </main>

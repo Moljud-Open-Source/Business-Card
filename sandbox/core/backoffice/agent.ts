@@ -1,20 +1,22 @@
-// The agent's pages: models and limits, anti-abuse and blocks, and the APIs it may call.
+// The agent's pages: models and limits, and the APIs it may call.
 import type { User } from "../auth.ts";
 import { apiCallStats, usageToday } from "../agent/limits.ts";
-import { addBlock, listBlocks, parseCidr, removeBlock, validOrigin } from "../agent/abuse.ts";
 import { type AgentApi, apiSecrets, callApi, deleteApi, getApi, listApis, saveApi, validateApi } from "../agent/apis.ts";
+import { callModel, ProviderError } from "../agent/providers.ts";
+import { agentTools } from "../agent/tools.ts";
 import type { Ctx } from "../context.ts";
-import { last4 } from "../crypto.ts";
+import { last4, readStored } from "../crypto.ts";
 import { isLocal, readForm } from "../http.ts";
 import { LANGUAGES, translate } from "../i18n.ts";
 import type { ModelSettings, PublicMessage } from "../settings.ts";
 import { listSecrets } from "../template-secrets.ts";
-import { type View, button, checkbox, done, field, form, formatDateTime, formatNumber, h, input, page, section, select, table, textarea } from "./ui.ts";
+import { type View, button, checkbox, done, errorText, field, form, formatDateTime, formatDuration, formatNumber, h, input, page, section, select, table, textarea } from "./ui.ts";
 
-const MESSAGE_KINDS: PublicMessage[] = ["disabled", "limit", "challenge"];
+const MESSAGE_KINDS: PublicMessage[] = ["disabled", "limit"];
 
+/** The number typed, or `fallback` when it is empty (Number("") is 0), not whole or out of range. */
 function int(text: string, fallback: number, min: number, max: number): number {
-  const value = Number(text);
+  const value = text ? Number(text) : NaN;
   return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
 }
 
@@ -31,41 +33,30 @@ ${field(t("agent.key"), input("key", "", { type: "password", disabled: !canWrite
 ${field(t("agent.maxTokens"), input("maxTokens", m.maxTokens, { type: "number", min: 64, max: 64000, disabled: !canWrite }))}
 ${field(t("agent.timeout"), input("timeoutMs", m.timeoutMs, { type: "number", min: 1000, max: 300000, disabled: !canWrite }))}
 </div>
-${canWrite ? `<div class="actions">${button(t("ui.save"))}${model ? button(t("agent.removeModel"), "danger", "remove", "1") : ""}</div>` : ""}`;
-  return section(t(which === "primary" ? "agent.primary" : "agent.fallback"), form("/admin/agent/model", body));
+${canWrite ? `<div class="actions">${button(t("ui.save"))}<button class="btn ghost" type="submit" formaction="/admin/agent/models/test" data-test="${h(t("agent.testing"))}" data-test-error="${h(t("agent.testLost"))}">${h(t("agent.test"))}</button>${model ? button(t("agent.removeModel"), "danger", "remove", "1") : ""}</div>
+<p class="muted">${h(t("agent.testHint"))}</p><div data-test-output aria-live="polite"></div>` : ""}`;
+  return section(t(which === "primary" ? "agent.primary" : "agent.fallback"), form("/admin/agent/models", body));
+}
+
+/** When and by whom the agent's settings were last changed. */
+async function lastChange(ctx: Ctx, { t, lang }: View): Promise<string> {
+  const changed = await ctx.settings.changed("agent");
+  const { timeZone } = await ctx.settings.get("general");
+  return changed ? `<p class="muted">${h(t("ui.lastChange", { when: formatDateTime(lang, timeZone, changed.at), who: changed.by }))}</p>` : "";
 }
 
 export async function agentPage(ctx: Ctx, view: View): Promise<Response> {
   const { t, lang, user } = view;
   const agent = await ctx.settings.get("agent");
-  const { timeZone } = await ctx.settings.get("general");
   const usage = await usageToday(ctx);
   const canWrite = user.can.write;
-  const messages = MESSAGE_KINDS.map((kind) => LANGUAGES.map((code) =>
-    field(`${t(`agent.messages.${kind}`)} (${code})`, input(`msg_${kind}_${code}`, agent.messages[kind]?.[code] ?? "", { disabled: !canWrite, placeholder: translate(code, `agent.public.${kind}`) }))).join("")).join("");
-  const general = form("/admin/agent", `
-${checkbox("enabled", agent.enabled, t("agent.enabled"), !canWrite)}
-<div class="row">
-${field(t("agent.dailyTokens"), input("dailyTokens", agent.dailyTokens, { type: "number", min: 0, disabled: !canWrite }), t("agent.zeroNoLimit"))}
-${field(t("agent.ipDailyTokens"), input("ipDailyTokens", agent.ipDailyTokens, { type: "number", min: 0, disabled: !canWrite }), t("agent.zeroNoLimit"))}
-${field(t("agent.maxIterations"), input("maxIterations", agent.maxIterations, { type: "number", min: 0, max: 20, disabled: !canWrite }))}
-</div><div class="row">
-${field(t("agent.historyMessages"), input("historyMessages", agent.historyMessages, { type: "number", min: 1, max: 100, disabled: !canWrite }))}
-${field(t("agent.historyChars"), input("historyChars", agent.historyChars, { type: "number", min: 500, max: 200000, disabled: !canWrite }))}
-${field(t("agent.maxReadChars"), input("maxReadChars", agent.maxReadChars, { type: "number", min: 500, max: 200000, disabled: !canWrite }))}
-</div>
-<h3>${h(t("agent.messagesTitle"))}</h3><p class="muted">${h(t("agent.messagesHint"))}</p>
-${messages}
-${canWrite ? button(t("ui.save")) : ""}`);
   const usageRows = usage.top.map((row) => [`<span class="mono">${h(row.ip)}</span>`, `<span class="num">${h(formatNumber(lang, row.tokens))}</span>`]);
-  const changed = await ctx.settings.changed("agent");
+  const noModel = !agent.primary && !agent.fallback ? `<p class="muted">${h(t("agent.noModel"))} <a href="/admin/agent/models">${h(t("agent.tab.models"))}</a></p>` : "";
   const body = `<div class="grid">
-<div class="card kpi"><div class="label">${h(t("agent.tokensToday"))}</div><div class="value">${h(formatNumber(lang, usage.total))}</div><span class="delta">${h(agent.dailyTokens > 0 ? t("agent.ofLimit", { limit: formatNumber(lang, agent.dailyTokens) }) : t("agent.noLimit"))}</span></div>
 <div class="card kpi"><div class="label">${h(t("agent.status"))}</div><div class="value">${h(agent.enabled ? t("ui.on") : t("ui.off"))}</div></div>
+<div class="card kpi"><div class="label">${h(t("agent.tokensToday"))}</div><div class="value">${h(formatNumber(lang, usage.total))}</div><span class="delta">${h(agent.dailyTokens > 0 ? t("agent.ofLimit", { limit: formatNumber(lang, agent.dailyTokens) }) : t("agent.noLimit"))}</span></div>
 </div>
-${section(t("agent.general"), general + (changed ? `<p class="muted">${h(t("ui.lastChange", { when: formatDateTime(lang, timeZone, changed.at), who: changed.by }))}</p>` : ""))}
-${modelForm(view, "primary", agent.primary, canWrite)}
-${modelForm(view, "fallback", agent.fallback, canWrite)}
+${section(t("agent.status"), form("/admin/agent", `${checkbox("enabled", agent.enabled, t("agent.enabled"), !canWrite)}${canWrite ? button(t("ui.save")) : ""}`) + noModel + (await lastChange(ctx, view)))}
 ${section(t("agent.topIps"), table([t("analytics.ip"), t("agent.tokens")], usageRows, t("ui.empty")))}
 ${section(t("agent.widget"), `<p>${h(t("agent.widgetHint"))}</p><pre id="widget-snippet">&lt;script src="/_core/widget.js" defer&gt;&lt;/script&gt;</pre>`)}`;
   return page(view, t("nav.agent"), body);
@@ -75,21 +66,94 @@ export async function saveAgent(ctx: Ctx, request: Request, user: User): Promise
   const data = await readForm(request);
   const agent = await ctx.settings.get("agent");
   agent.enabled = data.get("enabled") === "1";
+  await ctx.settings.set("agent", agent, user.email);
+  return done("/admin/agent", { ok: "saved" });
+}
+
+export async function limitsPage(ctx: Ctx, view: View): Promise<Response> {
+  const { t, user } = view;
+  const agent = await ctx.settings.get("agent");
+  const off = !user.can.write;
+  return page(view, t("agent.tab.limits"), form("/admin/agent/limits", `
+${section(t("agent.limitsTokens"), `<div class="row">
+${field(t("agent.dailyTokens"), input("dailyTokens", agent.dailyTokens, { type: "number", min: 0, disabled: off }), t("agent.zeroNoLimit"))}
+${field(t("agent.ipDailyTokens"), input("ipDailyTokens", agent.ipDailyTokens, { type: "number", min: 0, disabled: off }), t("agent.zeroNoLimit"))}
+</div>`)}
+${section(t("agent.limitsQuestion"), `<div class="row">
+${field(t("agent.maxIterations"), input("maxIterations", agent.maxIterations, { type: "number", min: 0, max: 20, disabled: off }))}
+${field(t("agent.maxReadChars"), input("maxReadChars", agent.maxReadChars, { type: "number", min: 500, max: 200000, disabled: off }))}
+</div><div class="row">
+${field(t("agent.historyMessages"), input("historyMessages", agent.historyMessages, { type: "number", min: 1, max: 100, disabled: off }))}
+${field(t("agent.historyChars"), input("historyChars", agent.historyChars, { type: "number", min: 500, max: 200000, disabled: off }))}
+</div>`)}
+${off ? "" : button(t("ui.save"))}`));
+}
+
+export async function saveLimits(ctx: Ctx, request: Request, user: User): Promise<Response> {
+  const data = await readForm(request);
+  const agent = await ctx.settings.get("agent");
   agent.dailyTokens = int(data.get("dailyTokens"), agent.dailyTokens, 0, 1e12);
   agent.ipDailyTokens = int(data.get("ipDailyTokens"), agent.ipDailyTokens, 0, 1e12);
   agent.maxIterations = int(data.get("maxIterations"), agent.maxIterations, 0, 20);
   agent.historyMessages = int(data.get("historyMessages"), agent.historyMessages, 1, 100);
   agent.historyChars = int(data.get("historyChars"), agent.historyChars, 500, 200_000);
   agent.maxReadChars = int(data.get("maxReadChars"), agent.maxReadChars, 500, 200_000);
+  await ctx.settings.set("agent", agent, user.email);
+  return done("/admin/agent/limits", { ok: "saved" });
+}
+
+export async function messagesPage(ctx: Ctx, view: View): Promise<Response> {
+  const { t, user } = view;
+  const agent = await ctx.settings.get("agent");
+  const off = !user.can.write;
+  const groups = MESSAGE_KINDS.map((kind) => section(t(`agent.messages.${kind}`), LANGUAGES.map((code) =>
+    field(translate(code, "language.name"), input(`msg_${kind}_${code}`, agent.messages[kind]?.[code] ?? "", { disabled: off, placeholder: translate(code, `agent.public.${kind}`) }))).join(""))).join("\n");
+  return page(view, t("agent.messagesTitle"), `<p class="muted">${h(t("agent.messagesHint"))}</p>${form("/admin/agent/messages", `${groups}${off ? "" : button(t("ui.save"))}`)}`);
+}
+
+export async function saveMessages(ctx: Ctx, request: Request, user: User): Promise<Response> {
+  const data = await readForm(request);
+  const agent = await ctx.settings.get("agent");
   for (const kind of MESSAGE_KINDS) {
     agent.messages[kind] = {};
     for (const code of LANGUAGES) {
-      const text = data.get(`msg_${kind}_${code}`).trim().slice(0, 500);
+      const text = data.get(`msg_${kind}_${code}`).slice(0, 500);
       if (text) agent.messages[kind][code] = text;
     }
   }
   await ctx.settings.set("agent", agent, user.email);
-  return done("/admin/agent", { ok: "saved" });
+  return done("/admin/agent/messages", { ok: "saved" });
+}
+
+export async function modelsPage(ctx: Ctx, view: View): Promise<Response> {
+  const agent = await ctx.settings.get("agent");
+  const canWrite = view.user.can.write;
+  return page(view, view.t("agent.tab.models"), `<p class="muted">${h(view.t("agent.modelsIntro"))}</p>
+${modelForm(view, "primary", agent.primary, canWrite)}
+${modelForm(view, "fallback", agent.fallback, canWrite)}`);
+}
+
+/** The model as typed in the form (a blank key keeps the saved one), or an error code. */
+function readModel(data: Awaited<ReturnType<typeof readForm>>, previous: ModelSettings | null, local: boolean): ModelSettings | string {
+  let baseUrl: URL;
+  try {
+    baseUrl = new URL(data.get("baseUrl"));
+  } catch {
+    return "URL_INVALID";
+  }
+  if (baseUrl.protocol !== "https:" && !(baseUrl.protocol === "http:" && local)) return "URL_INVALID";
+  const model = data.get("model");
+  if (!/^[\w.:/@-]{1,200}$/.test(model)) return "MODEL_INVALID";
+  const key = data.get("key");
+  return {
+    provider: data.get("provider") === "openai" ? "openai" : "anthropic",
+    baseUrl: baseUrl.href.replace(/\/+$/, ""),
+    model,
+    key: key || (previous?.key ?? ""),
+    keyLast4: key ? last4(key) : (previous?.keyLast4 ?? ""),
+    maxTokens: int(data.get("maxTokens"), previous?.maxTokens ?? 1024, 64, 64_000),
+    timeoutMs: int(data.get("timeoutMs"), previous?.timeoutMs ?? 60_000, 1000, 300_000),
+  };
 }
 
 export async function saveModel(ctx: Ctx, request: Request, user: User): Promise<Response> {
@@ -99,126 +163,46 @@ export async function saveModel(ctx: Ctx, request: Request, user: User): Promise
   if (data.get("remove") === "1") {
     agent[which] = null;
     await ctx.settings.set("agent", agent, user.email);
-    return done("/admin/agent", { ok: "removed" });
+    return done("/admin/agent/models", { ok: "removed" });
   }
-  const provider = data.get("provider") === "openai" ? "openai" : "anthropic";
-  let baseUrl: URL;
-  try {
-    baseUrl = new URL(data.get("baseUrl").trim());
-  } catch {
-    return done("/admin/agent", { error: "URL_INVALID" });
-  }
-  if (baseUrl.protocol !== "https:" && !(baseUrl.protocol === "http:" && isLocal(request))) return done("/admin/agent", { error: "URL_INVALID" });
-  const model = data.get("model").trim();
-  if (!/^[\w.:/@-]{1,200}$/.test(model)) return done("/admin/agent", { error: "MODEL_INVALID" });
-  const previous = agent[which];
-  const next: ModelSettings = {
-    provider,
-    baseUrl: baseUrl.href.replace(/\/+$/, ""),
-    model,
-    key: previous?.key ?? "",
-    keyLast4: previous?.keyLast4 ?? "",
-    maxTokens: int(data.get("maxTokens"), previous?.maxTokens ?? 1024, 64, 64_000),
-    timeoutMs: int(data.get("timeoutMs"), previous?.timeoutMs ?? 60_000, 1000, 300_000),
-  };
-  const key = data.get("key").trim();
-  if (key) {
-    next.key = key;
-    next.keyLast4 = last4(key);
-  }
+  const next = readModel(data, agent[which], isLocal(request));
+  if (typeof next === "string") return done("/admin/agent/models", { error: next });
   agent[which] = next;
   await ctx.settings.set("agent", agent, user.email);
-  return done("/admin/agent", { ok: "saved" });
+  return done("/admin/agent/models", { ok: "saved" });
 }
 
-// ---------------------------------------------------------------- abuse
-
-export async function abusePage(ctx: Ctx, view: View): Promise<Response> {
-  const { t, lang, user } = view;
-  const abuse = await ctx.settings.get("abuse");
-  const { timeZone } = await ctx.settings.get("general");
-  const canWrite = user.can.write;
-  const settings = form("/admin/agent/abuse", `
-${checkbox("enabled", abuse.enabled, t("abuse.enabled"), !canWrite)}
-<div class="row">
-${field(t("abuse.siteKey"), input("turnstileSiteKey", abuse.turnstileSiteKey, { disabled: !canWrite }))}
-${field(t("abuse.secret"), input("turnstileSecret", "", { type: "password", disabled: !canWrite, placeholder: abuse.turnstileSecretLast4 ? `••••${abuse.turnstileSecretLast4}` : "" }), abuse.turnstileSecretLast4 ? t("agent.keyKept") : t("abuse.secretHint"))}
-${field(t("abuse.sessionMinutes"), input("sessionMinutes", abuse.sessionMinutes, { type: "number", min: 1, max: 1440, disabled: !canWrite }))}
-</div><div class="row">
-${field(t("abuse.perMinute"), input("perMinute", abuse.perMinute, { type: "number", min: 0, max: 10000, disabled: !canWrite }), t("agent.zeroNoLimit"))}
-${field(t("abuse.perHour"), input("perHour", abuse.perHour, { type: "number", min: 0, max: 100000, disabled: !canWrite }), t("agent.zeroNoLimit"))}
-</div><div class="row">
-${field(t("abuse.maxMessageChars"), input("maxMessageChars", abuse.maxMessageChars, { type: "number", min: 50, max: 100000, disabled: !canWrite }))}
-${field(t("abuse.maxHistoryChars"), input("maxHistoryChars", abuse.maxHistoryChars, { type: "number", min: 100, max: 190000, disabled: !canWrite }))}
-${field(t("abuse.maxMessages"), input("maxMessages", abuse.maxMessages, { type: "number", min: 1, max: 500, disabled: !canWrite }))}
-</div>
-${field(t("abuse.origins"), textarea("origins", abuse.origins.join("\n"), 3, !canWrite), t("abuse.originsHint"))}
-<h3>${h(t("abuse.autoBlock"))}</h3>
-${checkbox("autoEnabled", abuse.autoBlock.enabled, t("abuse.autoEnabled"), !canWrite)}
-<div class="row">
-${field(t("abuse.strikes"), input("autoStrikes", abuse.autoBlock.strikes, { type: "number", min: 1, max: 1000, disabled: !canWrite }))}
-${field(t("abuse.window"), input("autoWindow", abuse.autoBlock.windowMinutes, { type: "number", min: 1, max: 1440, disabled: !canWrite }))}
-${field(t("abuse.hours"), input("autoHours", abuse.autoBlock.hours, { type: "number", min: 1, max: 8760, disabled: !canWrite }))}
-</div>
-${canWrite ? button(t("ui.save")) : ""}`);
-  const blocks = await listBlocks(ctx);
-  const rows = blocks.map((block) => [
-    `<span class="mono">${h(block.cidr)}</span>`,
-    h(block.reason === "auto" ? t("abuse.auto") : block.reason),
-    h(block.expires_at ? formatDateTime(lang, timeZone, block.expires_at) : t("abuse.never")),
-    h(block.created_by),
-    canWrite ? form("/admin/agent/blocks/delete", `<input type="hidden" name="id" value="${block.id}">${button(t("ui.remove"), "ghost")}`) : "",
-  ]);
-  const addForm = canWrite ? form("/admin/agent/blocks", `<div class="row">
-${field(t("abuse.cidr"), input("cidr", "", { required: true, placeholder: "203.0.113.0/24" }))}
-${field(t("abuse.reason"), input("reason", ""))}
-${field(t("abuse.hoursBlank"), input("hours", "", { type: "number", min: 1 }))}
-</div>${button(t("abuse.block"))}`) : "";
-  return page(view, t("nav.abuse"), `${section(t("abuse.settings"), settings)}${section(t("abuse.blocks"), table([t("abuse.cidr"), t("abuse.reason"), t("abuse.expires"), t("abuse.by"), ""], rows, t("ui.empty")) + addForm)}`);
-}
-
-export async function saveAbuse(ctx: Ctx, request: Request, user: User): Promise<Response> {
+/**
+ * One small real question to the model as typed, saving nothing. It carries the
+ * agent's tools, so a model that does not accept tools fails here and not with
+ * a visitor. admin.js shows the result beside the form; without it, it is a page.
+ */
+export async function testModelAction(ctx: Ctx, view: View, request: Request): Promise<Response> {
+  const { t, lang } = view;
   const data = await readForm(request);
-  const abuse = await ctx.settings.get("abuse");
-  abuse.enabled = data.get("enabled") === "1";
-  abuse.turnstileSiteKey = data.get("turnstileSiteKey").trim().slice(0, 200);
-  abuse.sessionMinutes = int(data.get("sessionMinutes"), abuse.sessionMinutes, 1, 1440);
-  abuse.perMinute = int(data.get("perMinute"), abuse.perMinute, 0, 10_000);
-  abuse.perHour = int(data.get("perHour"), abuse.perHour, 0, 100_000);
-  abuse.maxMessageChars = int(data.get("maxMessageChars"), abuse.maxMessageChars, 50, 100_000);
-  abuse.maxHistoryChars = int(data.get("maxHistoryChars"), abuse.maxHistoryChars, 100, 190_000);
-  abuse.maxMessages = int(data.get("maxMessages"), abuse.maxMessages, 1, 500);
-  const origins = data.get("origins").split(/\s+/).map((origin) => origin.trim().replace(/\/$/, "")).filter(Boolean);
-  if (!origins.every(validOrigin)) return done("/admin/agent/abuse", { error: "ORIGIN_INVALID" });
-  abuse.origins = [...new Set(origins)].slice(0, 50);
-  abuse.autoBlock = {
-    enabled: data.get("autoEnabled") === "1",
-    strikes: int(data.get("autoStrikes"), abuse.autoBlock.strikes, 1, 1000),
-    windowMinutes: int(data.get("autoWindow"), abuse.autoBlock.windowMinutes, 1, 1440),
-    hours: int(data.get("autoHours"), abuse.autoBlock.hours, 1, 8760),
-  };
-  const secret = data.get("turnstileSecret").trim();
-  if (secret) {
-    abuse.turnstileSecret = secret;
-    abuse.turnstileSecretLast4 = last4(secret);
+  const agent = await ctx.settings.get("agent");
+  const show = (ok: boolean, text: string, detail = "") =>
+    page(view, t("agent.test"), `<p><a href="/admin/agent/models">← ${h(t("agent.tab.models"))}</a></p><div data-test-result><p class="flash ${ok ? "ok" : "error"}">${h(text)}</p>${detail ? `<pre>${h(detail)}</pre>` : ""}</div>`);
+  const model = readModel(data, agent[data.get("which") === "fallback" ? "fallback" : "primary"], isLocal(request));
+  if (typeof model === "string") return show(false, errorText(t, model));
+  let key: string;
+  try {
+    key = await readStored(ctx.secrets, model.key);
+  } catch {
+    return show(false, t("agent.testKeyUnreadable"));
   }
-  await ctx.settings.set("abuse", abuse, user.email);
-  return done("/admin/agent/abuse", { ok: "saved" });
-}
-
-export async function addBlockAction(ctx: Ctx, request: Request, user: User): Promise<Response> {
-  const data = await readForm(request);
-  const cidr = data.get("cidr").trim();
-  if (!parseCidr(cidr)) return done("/admin/agent/abuse", { error: "CIDR_INVALID" });
-  const hours = data.get("hours") ? int(data.get("hours"), 0, 1, 87_600) : null;
-  await addBlock(ctx, cidr, data.get("reason").trim(), hours || null, user.email);
-  return done("/admin/agent/abuse", { ok: "blocked" });
-}
-
-export async function removeBlockAction(ctx: Ctx, request: Request): Promise<Response> {
-  const data = await readForm(request);
-  const removed = await removeBlock(ctx, Number(data.get("id")));
-  return done("/admin/agent/abuse", removed ? { ok: "removed" } : { error: "NOT_FOUND" });
+  const { specs } = await agentTools(ctx);
+  const started = Date.now();
+  try {
+    const turn = await callModel(ctx.http, model, key, "This is a connection test. Answer with one short greeting and call no tool.", [{ role: "user", content: t("agent.testQuestion") }], specs);
+    const answered = t("agent.testOk", { time: formatDuration(lang, Date.now() - started), tokens: formatNumber(lang, turn.usage.input + turn.usage.output) });
+    return show(true, answered, turn.text.slice(0, 2000));
+  } catch (error) {
+    if (!(error instanceof ProviderError)) throw error;
+    const reason = error.status === 401 || error.status === 403 ? "agent.testKeyRefused" : error.status === 404 ? "agent.testNotFound" : "agent.testFailed";
+    // Some providers repeat the key in the error.
+    return show(false, t(reason), key ? error.message.replaceAll(key, "[secret]") : error.message);
+  }
 }
 
 // ---------------------------------------------------------------- APIs
